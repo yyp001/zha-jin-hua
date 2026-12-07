@@ -1133,6 +1133,9 @@ body {
 }
 .tq-unit .tq-cost:empty { display: none; }
 .tq-unit .tq-name {
+  /* ★ z-index 必须高于 .tq-portrait::after(2)：否则名字被立绘遮罩压在最底层，
+     DOM 存在、样式正确却完全看不见（2026-12-07 实测 8 倍放大只有立绘没有字）。 */
+  z-index: 3;
   left: 0; right: 0; bottom: 0; height: 13px; line-height: 13px;
   padding: 0 2px; font-size: 9.5px; font-weight: 700;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -1140,6 +1143,7 @@ body {
   text-shadow: 0 1px 2px #000;
 }
 .tq-unit .tq-stars {
+  z-index: 3;
   bottom: 13px; font-size: 8px; line-height: 1;
   background: none; color: #ffd76a;
   text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, .9);
@@ -1443,8 +1447,8 @@ body {
   .tq-rail-btn span { font-size: 13px; }
   .tq-rail-btn b { font-size: 10px; }
   .tq-shop .tq-slot { height: 104px; }
-  .tq-shop .tq-unit .tq-name { font-size: 11px; height: 16px; line-height: 16px; }
-  .tq-shop .tq-unit .tq-stars { bottom: 16px; font-size: 9.5px; }
+  .tq-shop .tq-unit .tq-name { font-size: 13px; height: 19px; line-height: 19px; }
+  .tq-shop .tq-unit .tq-stars { bottom: 19px; font-size: 9.5px; }
   .tq-shop .tq-unit .tq-cost { height: 15px; min-width: 15px; font-size: 9.5px; }
   .tq-stage b { font-size: 18px; }
   /* 大屏棋盘格更大，卡面文字同步放大，避免小字贴在大卡上 */
@@ -1722,12 +1726,13 @@ body {
 /* 商店卡终于铺开了：字数放大，像金铲铲的 5 张牌 */
 .tq-shop .tq-unit .tq-portrait b { font-size: 30px; opacity: .26; }
 .tq-shop .tq-unit .tq-name {
-  font-size: 12px; bottom: 0; height: 17px; line-height: 17px;
-  font-weight: 800; letter-spacing: .3px; color: #fff;
-  background: linear-gradient(0deg, rgba(2, 8, 14, .98) 0%, rgba(2, 8, 14, .85) 65%, transparent 100%);
-  text-shadow: 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, .8);
+  font-size: 13.5px; bottom: 0; height: 20px; line-height: 20px;
+  font-weight: 900; letter-spacing: .5px; color: #fff;
+  background: linear-gradient(0deg, rgba(1, 5, 10, .99) 0%, rgba(1, 5, 10, .93) 68%, rgba(1, 5, 10, .45) 100%);
+  text-shadow: 0 1px 2px #000, 0 0 5px rgba(0, 0, 0, .95), 0 0 10px rgba(0, 0, 0, .7);
+  -webkit-text-stroke: .35px rgba(0, 0, 0, .9);
 }
-.tq-shop .tq-unit .tq-stars { bottom: 17px; font-size: 9.5px; }
+.tq-shop .tq-unit .tq-stars { bottom: 20px; font-size: 9.5px; }
 .tq-shop .tq-unit .tq-cost { height: 15px; min-width: 15px; font-size: 9.5px; }
 .tq-shop .tq-unit .tq-tr { font-size: 10px; }
 
@@ -1764,7 +1769,8 @@ body {
   .tq-actions { flex-basis: 78px; width: 78px; }
   .tq-actions .tq-fight { font-size: 13.5px; letter-spacing: 1px; }
   .tq-shop-rail { flex-basis: 44px; width: 44px; }
-  .tq-shop .tq-unit .tq-name { font-size: 10.5px; }
+  .tq-shop .tq-unit .tq-name { font-size: 13px; height: 19px; line-height: 19px; letter-spacing: .3px; }
+  .tq-shop .tq-unit .tq-stars { bottom: 19px; }
   .tq-msg { display: none; }
 }
 
@@ -1778,8 +1784,8 @@ body {
   .tq-shop-head .tq-sec-title { font-size: 11px; }
   .tq-shop-lv, .tq-msg { font-size: 10px; line-height: 14px; }
   .tq-shop { max-width: 880px; margin: 0 auto; width: 100%; gap: 6px; }
-  .tq-shop .tq-unit .tq-name { font-size: 14px; bottom: 0; height: 20px; line-height: 20px; }
-  .tq-shop .tq-unit .tq-stars { bottom: 20px; font-size: 11px; }
+  .tq-shop .tq-unit .tq-name { font-size: 16px; bottom: 0; height: 24px; line-height: 24px; }
+  .tq-shop .tq-unit .tq-stars { bottom: 24px; font-size: 11px; }
   .tq-shop .tq-unit .tq-cost { height: 17px; min-width: 17px; font-size: 11px; }
   .tq-shop .tq-unit .tq-portrait b { font-size: 42px; }
   .tq-bench-title { font-size: 11px; }
