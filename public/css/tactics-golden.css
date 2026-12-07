@@ -409,8 +409,22 @@ body:has(.tq-golden) .compliance-bar {
 .tq-golden .tq-shop-lv { font-size: 10px; color: #cfe0b8; margin-left: auto; }
 .tq-golden .tq-shop { flex: 1 1 auto; min-width: 0; margin: 0; gap: 5px; display: grid; grid-template-columns: repeat(5, 1fr); }
 .tq-golden .tq-shop .tq-slot { height: 100%; aspect-ratio: auto; border-radius: 8px; }
-.tq-golden .tq-shop .tq-unit .tq-name { font-size: 12px; height: 18px; line-height: 18px; bottom: 0; font-weight: 800; }
-.tq-golden .tq-shop .tq-unit .tq-cost { height: 16px; min-width: 16px; font-size: 10px; }
+/* 商店卡最下方英雄名：底部深色渐变条 + 白色加粗居中，对齐金铲铲原版 */
+.tq-golden .tq-shop .tq-unit .tq-name {
+  left: 0; right: 0; bottom: 0; height: 19px; line-height: 19px;
+  padding: 0 15px 0 3px; font-size: 12.5px; font-weight: 900; letter-spacing: .4px;
+  color: #fff; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background: linear-gradient(0deg, rgba(3, 8, 14, .99) 0%, rgba(3, 8, 14, .92) 55%, rgba(3, 8, 14, .45) 82%, transparent 100%);
+  border-radius: 0 0 7px 7px;
+  text-shadow: 0 1px 3px #000, 0 0 6px rgba(0, 0, 0, .85);
+}
+/* 费用金币移到右下角，与英雄名同处底部条但不重叠 */
+.tq-golden .tq-shop .tq-unit .tq-cost {
+  left: auto; right: 2px; top: auto; bottom: 2px; z-index: 4;
+  height: 15px; min-width: 15px; padding: 0 3px; font-size: 10px;
+  border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+}
+.tq-golden .tq-shop .tq-unit .tq-stars { bottom: 19px; }
 .tq-golden .tq-shop .tq-unit .tq-tr { font-size: 10px; }
 
 .tq-golden .tq-actions { flex: 0 0 96px; width: 96px; display: flex; margin: 0; padding: 0; }
@@ -440,7 +454,9 @@ body:has(.tq-golden) .compliance-bar {
   .tq-golden .tq-shop-wrap { flex-basis: 128px; height: 128px; }
   .tq-golden .tq-rail-btn { min-width: 54px; height: 32px; font-size: 13px; }
   .tq-golden .tq-bench .tq-slot { flex-basis: 54px; width: 54px; height: 58px; }
-  .tq-golden .tq-shop .tq-unit .tq-name { font-size: 14px; height: 20px; line-height: 20px; }
+  .tq-golden .tq-shop .tq-unit .tq-name { font-size: 14px; height: 21px; line-height: 21px; padding: 0 17px 0 3px; }
+  .tq-golden .tq-shop .tq-unit .tq-cost { height: 17px; min-width: 17px; font-size: 11px; bottom: 2px; }
+  .tq-golden .tq-shop .tq-unit .tq-stars { bottom: 21px; }
   .tq-golden .tq-actions { flex-basis: 110px; width: 110px; }
   .tq-golden .tq-fight { font-size: 19px; }
   .tq-golden .tq-traits { flex-basis: 96px; width: 96px; }

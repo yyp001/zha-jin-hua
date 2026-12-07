@@ -300,22 +300,41 @@
   };
 
 
-  // ==================== 4. 江湖机遇（强化 3 选 1） ====================
-  // 机制同主流自走棋的「强化」：固定回合各给 3 个选 1，永久生效。
-  // 名称/图标/描述均为本项目原创，不复制任何商业作品的强化名与文案。
+  // ==================== 4. 强化符文（3 选 1） ====================
+  // 名称、分级与效果对齐「金铲铲之战 · 天选福星 / 恭喜发财」的强化符文。
+  // tier：1=普通(银) 2=稀有(金) 3=传说(棱彩)，eff 为本项目可消费的属性实现。
+  //   eff 字段说明（在 statsOf / 回合结算 / 商店 / 收入中消费）：
+  //   atk/hp/armor/sp/as/crit/dr  战斗属性；gold 每回合额外金币；interest 利息上限+
+  //   luck 高费概率；items 立即装备数；xp 立即经验；xpRound 每回合经验
+  //   xpWin/xpLose 胜/负额外经验；interestNoCap 利息无上限；gold50 50金时每回合+3金
+  //   rerollRefund 刷新返金币（棱彩门票）；itemRound 每回合装备（珍藏财宝）
+  //   revive 一次复活护盾（最后储备/小巨人思路）；hpIf50 50血回复（金治百病）
   const AUGMENTS = {
-    tiexue:   { name: '铁血江湖', icon: '⚔️', tier: 1, desc: '全队攻击力 +18%', eff: { atk: 0.18 } },
-    tongpi:   { name: '铜皮铁骨', icon: '🛡️', tier: 1, desc: '全队生命 +20%', eff: { hp: 0.20 } },
-    qiaoshou: { name: '巧手匠人', icon: '🔧', tier: 1, desc: '全队护甲 +25%', eff: { armor: 0.25 } },
-    yanli:    { name: '眼里有活', icon: '🌀', tier: 2, desc: '全队技能强度 +30%', eff: { sp: 0.30 } },
-    zaoshi:   { name: '早市生意', icon: '💰', tier: 1, desc: '每回合额外 +3 金', eff: { gold: 3 } },
-    fenhong:  { name: '年终分红', icon: '🏦', tier: 2, desc: '利息上限 +3（每回合最多 8 金利息）', eff: { interest: 3 } },
-    shuke:    { name: '熟客打点', icon: '🎲', tier: 2, desc: '商店出高费棋子概率大幅提升', eff: { luck: 0.35 } },
-    mancang:  { name: '仓里满当', icon: '🎁', tier: 1, desc: '立刻获得 2 件随机装备', eff: { items: 2 } },
-    shaonian: { name: '少年成名', icon: '⬆️', tier: 1, desc: '立刻获得 14 点经验', eff: { xp: 14 } },
-    kulian:   { name: '苦练手速', icon: '⚡', tier: 1, desc: '全队攻速 +18%', eff: { as: 0.18 } },
-    chushou:  { name: '出手不空', icon: '🎯', tier: 2, desc: '全队暴击率 +15%', eff: { crit: 0.15 } },
-    wenqi:    { name: '稳扎稳打', icon: '🧱', tier: 2, desc: '全队受到伤害 -10%', eff: { dr: 0.10 } },
+    // ---- 普通（银）----
+    lianggunli:   { name: '利滚利', icon: '💰', tier: 1, desc: '你可以吃到 7 金币的利息', eff: { interest: 2 } },
+    shangyejijin: { name: '商业基金', icon: '🏦', tier: 1, desc: '立刻获得 10 金币', eff: { goldNow: 10 } },
+    xinxueren:    { name: '新人入队', icon: '🤝', tier: 1, desc: '立刻获得 2 件随机基础装备', eff: { items: 2 } },
+    hongsheng:    { name: '星界赐福', icon: '✨', tier: 1, desc: '全队获得 20% 全能吸血', eff: { drain: 0.20 } },
+    yingyongzhanshi:{ name: '英勇战士', icon: '⚔️', tier: 1, desc: '全队攻击力 +18%', eff: { atk: 0.18 } },
+    jianrenbufa:  { name: '坚韧不拔', icon: '🛡️', tier: 1, desc: '全队生命 +20%', eff: { hp: 0.20 } },
+    kuaishou:     { name: '快手', icon: '⚡', tier: 1, desc: '全队攻速 +18%', eff: { as: 0.18 } },
+    // ---- 稀有（金）----
+    naixinxx:     { name: '耐心学习', icon: '📚', tier: 2, desc: '与玩家战斗后：胜利 +2 经验，失败 +3 经验', eff: { xpWin: 2, xpLose: 3 } },
+    fenluantounao:{ name: '纷乱头脑', icon: '🧠', tier: 2, desc: '每回合开始获得 3 点经验', eff: { xpRound: 3 } },
+    zhuguanglianhua:{ name: '珠光莲花', icon: '🌸', tier: 2, desc: '全队获得 25% 暴击几率与技能可暴击', eff: { crit: 0.25, skillCrit: 1 } },
+    wanjianqifa:  { name: '万物皆可', icon: '🌈', tier: 2, desc: '全队技能强度 +30%', eff: { sp: 0.30 } },
+    jingzhun:     { name: '精准打击', icon: '🎯', tier: 2, desc: '全队暴击率 +20%', eff: { crit: 0.20 } },
+    zuizhongchubei:{ name: '最后储备', icon: '🛡️', tier: 2, desc: '全队受到伤害 -12%', eff: { dr: 0.12 } },
+    dengding:     { name: '登上顶峰', icon: '🏔️', tier: 2, desc: '立刻获得 16 点经验', eff: { xp: 16 } },
+    // ---- 传说（棱彩）----
+    duichongjijin:{ name: '对冲基金', icon: '🏛️', tier: 3, desc: '你的利息没有上限，提供 30 金币', eff: { interestNoCap: 1, goldNow: 30 } },
+    shengjiluo:   { name: '升级咯!', icon: '⬆️', tier: 3, desc: '立刻获得 20 点经验，每回合额外 +2 经验', eff: { xp: 20, xpRound: 2 } },
+    qianjinzhilu: { name: '前进之路', icon: '🛤️', tier: 3, desc: '立刻获得 28 金币', eff: { goldNow: 28 } },
+    lingcaimenpiao:{ name: '棱彩门票', icon: '🎟️', tier: 3, desc: '每次刷新商店有 45% 几率返还花费', eff: { rerollRefund: 0.45 } },
+    zhencangcaibao:{ name: '珍藏财宝', icon: '💎', tier: 3, desc: '立刻获得 1 件装备，之后每回合再得 1 件', eff: { items: 1, itemRound: 1 } },
+    jinbaibai:    { name: '金治百病', icon: '💊', tier: 3, desc: '每回合若你有至少 50 金，回复 3 生命并获得 3 金币', eff: { gold50: 3, hpIf50: 3 } },
+    bingjingkongtou:{ name: '二进制空投', icon: '📦', tier: 3, desc: '立刻获得 3 件随机装备', eff: { items: 3 } },
+    xiaojuren:    { name: '小巨人', icon: '🧸', tier: 3, desc: '全队生命 +30%，受到的伤害 -8%', eff: { hp: 0.30, dr: 0.08 } },
   };
 
   // ==================== 恭喜发财层（数据） ====================
@@ -521,6 +540,7 @@
     const t = activeTraits || {};
     let hp = base.hp * mul, atk = base.atk * mul, armor = base.armor * mul;
     let crit = base.crit, critdmg = 1.5, sp = 1, mana = 0, asMul = 1, dr = 0;
+    let drain = 0, skillCrit = 0;   // 强化符文：全能吸血 / 技能可暴击
     (unit.items || []).forEach((it) => {
       const s = it.stat || {};
       if (s.atk) atk += s.atk;
@@ -561,10 +581,13 @@
       if (ab.as) asMul += ab.as;
       if (ab.crit) crit += ab.crit;
       if (ab.dr) dr += ab.dr;
+      if (ab.drain) drain += ab.drain;
+      if (ab.skillCrit) skillCrit = 1;
     }
     return {
       hp: Math.round(hp), atk: Math.round(atk), armor: Math.round(armor),
       crit: Math.min(0.75, crit), critdmg: critdmg, sp: sp, mana: mana, asMul: asMul, dr: dr,
+      drain: drain, skillCrit: skillCrit,
       name: base.name, role: base.role, skill: base.skill,
     };
   };
@@ -606,6 +629,12 @@
     if (!isFree) {
       if (player.gold < REFRESH_COST) return { ok: false, error: '金币不足' };
       player.gold -= REFRESH_COST;
+      // 棱彩门票：每次付费刷新有 45% 几率返还本次花费
+      const refund = (player.aug && player.aug.rerollRefund) || 0;
+      if (refund && this.rng() < refund) {
+        player.gold += REFRESH_COST;
+        player._lastRefund = REFRESH_COST;
+      }
     }
     let odds = SHOP_ODDS[Math.min(MAX_LEVEL, Math.max(1, player.level))];
     const luck = (player.aug && player.aug.luck) || 0;
@@ -789,16 +818,22 @@
     return { ok: true };
   };
 
-  TacticsEngine.prototype.buyXp = function (player) {
-    if (player.level >= MAX_LEVEL) return { ok: false, error: '已满级' };
-    if (player.gold < XP_COST) return { ok: false, error: '金币不足' };
-    player.gold -= XP_COST;
-    player.xp += XP_PER_BUY;
+  // 统一发经验 + 自动升级（买经验 / 升级咯 / 耐心学习 / 纷乱头脑共用）
+  TacticsEngine.prototype.grantXp = function (player, amount) {
+    if (!amount) return;
+    player.xp += amount;
     while (player.level < MAX_LEVEL && player.xp >= (XP_TABLE[player.level] || 9999)) {
       player.xp -= XP_TABLE[player.level];
       player.level += 1;
       this.log.push(`▲ ${player.name} 升到 ${player.level} 级`);
     }
+  };
+
+  TacticsEngine.prototype.buyXp = function (player) {
+    if (player.level >= MAX_LEVEL) return { ok: false, error: '已满级' };
+    if (player.gold < XP_COST) return { ok: false, error: '金币不足' };
+    player.gold -= XP_COST;
+    this.grantXp(player, XP_PER_BUY);
     return { ok: true, level: player.level, xp: player.xp };
   };
 
@@ -868,6 +903,7 @@
           tag: tag, idx: i, key: u.key, star: u.star, name: s.name, role: s.role,
           hp: s.hp, maxHp: s.hp, atk: s.atk, armor: s.armor, crit: s.crit, critdmg: s.critdmg,
           sp: s.sp, dr: s.dr, asMul: s.asMul, range: rangeOf(u.key),
+          drain: s.drain || 0, skillCrit: s.skillCrit || 0,
           mana: s.mana, manaMax: (s.skill && s.skill.mana) || 100,
           skill: s.skill, shield: 0, stunT: 0, alive: true, act: act,
           // 福气临门：原生 5 费的专属被动（见 FIVE_BONUS）
@@ -960,7 +996,9 @@
 
     const dealDamage = (att, tgt, mult, isSkill) => {
       if (!tgt || !tgt.alive) return { dmg: 0, crit: false, dead: false };
-      const crit = !isSkill && rng() < att.crit;
+      // 珠光莲花：技能可暴击（原本技能不吃暴击）
+      const canCrit = !isSkill || !!att.skillCrit;
+      const crit = canCrit && rng() < att.crit;
       let dmg = att.atk * mult * (crit ? att.critdmg : 1) * (isSkill ? att.sp : 1);
       dmg = dmg * 100 / (100 + tgt.armor);
       dmg *= (1 - tgt.dr);
@@ -971,6 +1009,10 @@
         dmg -= absorb;
       }
       tgt.hp -= dmg;
+      // 星界赐福：全能吸血，按实际造成的伤害回血
+      if (att.drain && dmg > 0 && att.alive) {
+        att.hp = Math.min(att.maxHp, att.hp + Math.round(dmg * att.drain));
+      }
       if (!isSkill) tgt.mana = Math.min(tgt.manaMax, tgt.mana + MANA_PER_HIT);
       if (tgt.hp <= 0) { tgt.hp = 0; tgt.alive = false; }
       return { dmg: dmg, crit: crit, dead: !tgt.alive };
@@ -1244,6 +1286,9 @@
       loser.hp -= dmg;
       winner.streak = winner.streak >= 0 ? winner.streak + 1 : 1;
       loser.streak = loser.streak <= 0 ? loser.streak - 1 : -1;
+      // 耐心学习：与玩家战斗后胜 +2 经验 / 负 +3 经验
+      if (winner.aug && winner.aug.xpWin) this.grantXp(winner, winner.aug.xpWin);
+      if (loser.aug && loser.aug.xpLose) this.grantXp(loser, loser.aug.xpLose);
       results.push({ a: a.id, b: b.id, winner: winner.id, dmg: dmg, survivors: sim.survivors, sim: sim });
       // ★ 恭喜发财保底：首次跌破 50 血，胖胖龙送一颗超大法球（金币 + 2 件装备）
       if (!loser._ball50 && loser.hp <= 50 && loser.hp > 0) {
@@ -1286,6 +1331,18 @@
       const inc = this.incomePreview(p);
       p.gold += inc.total;
       p._lastGain = inc.total;
+      // 金治百病：持有至少 50 金时回 3 血（回血与金币都对齐官方描述）
+      const aug = p.aug || {};
+      if (aug.hpIf50 && p.gold >= 50) p.hp = Math.min(BASE_HP, p.hp + aug.hpIf50);
+      // 纷乱头脑 / 升级咯：每回合开始获得经验
+      if (aug.xpRound) this.grantXp(p, aug.xpRound);
+      // 珍藏财宝：每回合开始获得 1 件随机基础装备
+      if (aug.itemRound) {
+        for (let i = 0; i < aug.itemRound; i++) {
+          const keys = Object.keys(ITEMS);
+          this.grabItem(p, keys[Math.floor(this.rng() * keys.length)]);
+        }
+      }
       // ★ 恭喜发财宝库：固定回合掉战利品法球（金币 + 装备，越往后越大）
       if (LOOT_ROUNDS.indexOf(this.round) >= 0) {
         p._lastLoot = this.lootOrb(p, this.round);
@@ -1400,11 +1457,10 @@
           this.grabItem(player, ik);
         }
       } else if (k === 'xp') {
-        player.xp += a.eff.xp;
-        while (player.level < MAX_LEVEL && player.xp >= (XP_TABLE[player.level] || 9999)) {
-          player.xp -= XP_TABLE[player.level];
-          player.level += 1;
-        }
+        this.grantXp(player, a.eff.xp);
+      } else if (k === 'goldNow') {
+        // 立刻到账的金币（商业基金 / 对冲基金 / 前进之路）
+        player.gold += a.eff.goldNow;
       } else {
         aug[k] = (aug[k] || 0) + a.eff[k];
       }
@@ -1629,17 +1685,20 @@
     const act = this.activeTraits(player.board || []);
     const aug = player.aug || {};
     const base = 5;
-    const interestCap = 5 + (aug.interest || 0);
+    // 对冲基金：利息无上限（用极大上限表达，官方是「没有上限」）
+    const interestCap = aug.interestNoCap ? 999 : 5 + (aug.interest || 0);
     const interest = Math.min(interestCap, Math.floor(player.gold / 10));
     const st = Math.abs(player.streak || 0);
     const streakBonus = st >= 5 ? 3 : st >= 4 ? 2 : st >= 2 ? 1 : 0;
     // 福星（官方 3/6 档）不再直接产金，改为战败积福、胜利开袋，故此处无羁绊金币项
     const tradeBonus = 0;
     const augGold = aug.gold || 0;
+    // 金治百病：回合开始时若持有至少 50 金，额外 +3 金
+    const gold50 = (aug.gold50 && player.gold >= 50) ? aug.gold50 : 0;
     return {
       base: base, interest: interest, interestCap: interestCap, streak: st,
-      streakBonus: streakBonus, tradeBonus: tradeBonus, augGold: augGold,
-      total: base + interest + streakBonus + tradeBonus + augGold,
+      streakBonus: streakBonus, tradeBonus: tradeBonus, augGold: augGold, gold50: gold50,
+      total: base + interest + streakBonus + tradeBonus + augGold + gold50,
     };
   };
 
