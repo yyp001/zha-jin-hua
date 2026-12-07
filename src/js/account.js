@@ -466,13 +466,15 @@
         else msg('claimMsg', r.error, true);
         return;
       }
-      // 已领满：连点 5 次且积分<50 → 打开救济暗号弹窗
+      // 已领满：连点 5 次且「净资产<50」→ 打开救济暗号弹窗。
+      // 净资产由服务端统一核算：账户积分 + 虚拟币持仓权益 + 钻石股票持仓市值，前端不自行判断。
       claimTaps += 1;
       clearTimeout(claimTapTimer);
       claimTapTimer = setTimeout(() => { claimTaps = 0; }, 1200);
       if (claimTaps >= 5) {
         claimTaps = 0; clearTimeout(claimTapTimer);
-        if (account && Number(account.chips) < 50) {
+        const worth = await api('/api/networth', { method: 'GET' });
+        if (worth.ok && Number(worth.total) < 50) {
           show('rescueMask'); msg('rescueMsg', ''); if ($('rescueCode')) $('rescueCode').value = '';
           const inp = $('rescueCode'); if (inp) setTimeout(() => inp.focus(), 30);
         }

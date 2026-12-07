@@ -40,6 +40,44 @@ async function syncExchangeChips(accountId, nickname) {
   return { ...r, dbChips: Number(me.chips) };
 }
 
+// 玩家「净资产」（欢乐分口径）= 账户积分 + 虚拟币持仓权益 + 钻石股票持仓市值。
+// 口径要点（避免重复计算）：
+//   · db.chips 已含交易所「未投入股票的现金」（欢乐分直连会写回）→ 只再加股票持仓市值 marketValue；
+//   · 虚拟币开仓时保证金已从 db.chips 扣除 → 加回「保证金 + 按当前价浮盈」，亏损 clamp 到 0（爆仓最多亏完保证金）。
+// 供救济彩蛋判定用：三项总和 < 50 才算「真没钱」。任何一项查询失败按 0 计，不影响其余项。
+async function computeNetWorth(accountId, dbChips) {
+  const chips = Math.max(0, Math.floor(Number(dbChips) || 0));
+  // 钻石股票持仓市值
+  let stockValue = 0;
+  try {
+    const pf = exchange.portfolio(accountId);
+    if (pf && Number.isFinite(pf.marketValue)) stockValue = Math.max(0, Math.round(pf.marketValue));
+  } catch (e) {}
+  // 虚拟币持仓权益 = Σ(保证金 + 浮盈)，按当前行情价
+  let cryptoValue = 0;
+  try {
+    const positions = await db.cryptoPositions(accountId);
+    if (Array.isArray(positions) && positions.length) {
+      const quotes = cryptoMarket.quotes();
+      const px = {};
+      for (const q of quotes) px[q.sym] = q.price;
+      for (const p of positions) {
+        const margin = Math.max(0, Number(p.marginChips) || 0);
+        const price = px[p.symbol];
+        let pnl = 0;
+        if (price && Number(p.entryPrice) > 0 && Number(p.qty) > 0) {
+          const dir = p.side === 'long' ? 1 : -1;
+          const pnlUsdt = (Number(price) - Number(p.entryPrice)) * Number(p.qty) * dir;
+          pnl = Math.round(pnlUsdt / 100); // 1 欢乐分 = 100 USDT（与 /api/crypto/quotes 同口径）
+        }
+        cryptoValue += Math.max(0, margin + pnl); // 爆仓最多亏完保证金，权益不为负
+      }
+    }
+  } catch (e) {}
+  const total = chips + stockValue + cryptoValue;
+  return { chips, stockValue, cryptoValue, total };
+}
+
 // 后台撮合循环：把成交导致的欢乐分变动写回 db。
 // 写回失败不推进引擎基线（由 confirmWriteBack 控制），下一秒自动重试，避免欢乐分丢失。
 async function flushExchangeChips() {
@@ -512,8 +550,16 @@ async function handleApi(req, res, urlPath) {
     syncGameChipsForAccount(s.username, r.chips);
     return json(res, 200, { ok: true, ...r, daily: await db.dailyStatus(s.accountId) });
   }
-  // POST /api/rescue?token=  救济彩蛋：连点「今日已领满」5 次后输入暗号，积分<50 时恢复到 2000
-  // 校验全部在服务端：暗号精确匹配 + 积分门槛 + 非对局中，前端只负责交互与展示。
+  // GET /api/networth?token=  玩家净资产（账户积分 + 虚拟币持仓 + 钻石股票持仓），供救济彩蛋判定
+  if (urlPath === '/api/networth' && req.method === 'GET') {
+    const s = accountFromReq(req);
+    if (!s) return json(res, 401, { ok: false, error: '未登录' });
+    const acc = await db.getAccountById(s.accountId);
+    if (!acc) return json(res, 401, { ok: false, error: '账户不存在' });
+    return json(res, 200, { ok: true, ...await computeNetWorth(s.accountId, acc.chips), threshold: 50 });
+  }
+  // POST /api/rescue?token=  救济彩蛋：连点「今日已领满」5 次后输入暗号，净资产<50 时恢复到 2000
+  // 校验全部在服务端：暗号精确匹配 + 净资产门槛 + 非对局中，前端只负责交互与展示。
   const RESCUE_CODE = '钻石哥再疼我一次';
   if (urlPath === '/api/rescue' && req.method === 'POST') {
     const s = accountFromReq(req);
@@ -523,11 +569,14 @@ async function handleApi(req, res, urlPath) {
     if (String(b.code || '') !== RESCUE_CODE) return json(res, 400, { ok: false, error: '暗号不正确' });
     const acc = await db.getAccountById(s.accountId);
     if (!acc) return json(res, 401, { ok: false, error: '账户不存在' });
-    if (Number(acc.chips) >= 50) return json(res, 400, { ok: false, error: '当前积分不满足救济条件（需低于 50）' });
+    const worth = await computeNetWorth(s.accountId, acc.chips);
+    if (worth.total >= 50) return json(res, 400, {
+      ok: false, error: `总资产未低于 50（积分 ${worth.chips} + 虚拟币 ${worth.cryptoValue} + 股票 ${worth.stockValue} = ${worth.total}）`,
+    });
     const r = await db.setChips(s.accountId, 2000);
     if (!r.ok) return json(res, 400, { ok: false, error: r.error || '救济失败，请稍后重试' });
     syncGameChipsForAccount(s.username, r.chips);
-    return json(res, 200, { ok: true, chips: r.chips, daily: await db.dailyStatus(s.accountId) });
+    return json(res, 200, { ok: true, chips: r.chips, worth, daily: await db.dailyStatus(s.accountId) });
   }
   // GET /api/admin/users?token=  管理员：查看所有用户信息
   if (urlPath === '/api/admin/users' && req.method === 'GET') {
