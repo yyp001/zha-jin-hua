@@ -389,6 +389,7 @@ async function handleApi(req, res, urlPath) {
     const names = await db.listUsernames();
     const users = [];
     for (const name of names) {
+      if (name.indexOf('bot_') === 0) continue;           // 交易所 AI 机器人账户不出现在好友搜索
       if (name.toLowerCase().indexOf(q.toLowerCase()) < 0) continue;
       if (name === s.username) continue;                 // 不列自己
       if (myFriends.indexOf(name) >= 0) continue;        // 已是好友不重复列
@@ -524,6 +525,7 @@ async function handleApi(req, res, urlPath) {
         dailyClaimed: daily.claimed, dailyCap: daily.cap,
         inGame: accountInGame(acc.id),
         isAdmin: db.isAdminAccount(acc),
+        isBot: db.isBotAccount(acc),
       });
     }
     return json(res, 200, { ok: true, users, backend: db.getBackend() });
@@ -949,7 +951,7 @@ async function handleApi(req, res, urlPath) {
     return json(res, 200, {
       ok: true,
       quote: exchange.quote(),
-      book: exchange.orderBook(8),
+      book: exchange.orderBook(20),
       me: viewer ? exchange.portfolio(viewer.accountId) : null,
       chips: viewer ? (await db.getAccountById(viewer.accountId) || {}).chips : null,
     });
@@ -2093,6 +2095,15 @@ db.init().then((r) => {
   exchange.start();
   const exInfo = exchange.quote();
   console.log(`[exchange] 钻石交易所已启动（${exchangeEngine.BOT_COUNT} AI 散户，初始价 ${exInfo.prevClose}，第 ${exInfo.day} 天 ${exInfo.phaseLabel}）`);
+  // 机器人以真实注册账户写入 db（role='bot' 隔离，不可登录、不进好友搜索）。
+  // 后台延迟执行，先让 server.listen 完成、健康检查能响应；再分批写入避免阻塞事件循环。
+  setTimeout(async () => {
+    try {
+      const bots = exchange.botAccounts().map((b) => ({ ...b, chips: exchangeEngine.BOT_INIT_CASH }));
+      const r = await db.seedBotAccounts(bots);
+      console.log(`[exchange] 机器人真实账户已同步到 db（新建 ${r.created}，已存在 ${r.skipped}）`);
+    } catch (e) { console.error('[exchange] 机器人账户同步失败:', e.message); }
+  }, 1500);
   const exTimer = setInterval(() => {
     try { exchange.step(Date.now()); } catch (e) { console.error('[exchange] 撮合异常:', e.message); }
     // 欢乐分直连：把成交导致的玩家欢乐分变动写回 db（失败会自动重试）

@@ -51,8 +51,30 @@ const MAX_CANDLES = 120;                 // 日 K 保留根数
 const MAX_TRADES = 500;                  // 成交明细保留条数
 const PERSIST_MS = 5000;                 // 落盘节流
 const WARMUP_POINTS = 80;                // 预热历史点数（让策略一开局就有指标）
+const MAX_COMMENTS = 80;                 // 社区评论池上限（机器人追涨杀跌发言）
+const COMMENT_INTERVAL_MS = 4000;        // 评论生成间隔（模拟时钟）
+const DRAGON_TOP_N = 5;                  // 龙虎榜买入/卖出前 N 席位
 
 const PHASE = { OPEN_CALL: 'open_call', CONTINUOUS: 'continuous', CALL: 'call', BREAK: 'break' };
+
+// 机器人真实感姓名词库：组合生成 2000 个不重复的中文股民昵称（写入 db 账户表用）。
+const NAME_A = ['股海', '涨停', '追涨', '抄底', '龙头', '价值', '趋势', '波段', '量化', '操盘',
+  '财经', '韭菜', '牛股', '打板', '蛰伏', '顺势', '逆向', '稳健', '激进', '看盘'];
+const NAME_B = ['老王', '飞哥', '财神', '小散', '老张', '作手', '游资', '达人', '阿明', '大侠',
+  '掌柜', '道人', '小李', '老陈', '阿杰', '大哥', '阿芳', '师傅', '高手', '散户'];
+// 追涨杀跌评论文案库：按看多/看空分类，机器人依据策略信号 + 涨跌方向发言。
+const BULL_TEXT = [
+  '放量突破，果断加仓！', '均线金叉，趋势来了，拿住', '主力资金净流入，坚定持股',
+  '回调就是上车机会，满仓干', '突破前高，看到涨停板', '量价齐升，这波稳了',
+  'MACD 红柱放大，继续看多', '站上所有均线，趋势多头发散', '龙虎榜资金进场，跟！',
+  '缩量不跌，洗盘而已，加一笔',
+];
+const BEAR_TEXT = [
+  '破位了，赶紧跑，别犹豫', '放量下跌，先撤为敬', 'MACD 死叉，清仓观望',
+  '跌破支撑，果断止损', '主力出货，千万别接盘', '冲高回落，明显诱多',
+  '跌停附近，躺平装死', '换手率飙升，游资在跑', '均线空头排列，反弹就减仓',
+  '缩量阴跌，看不到底，空仓',
+];
 
 // ---------- 工具 ----------
 function mulberry32(a) {
@@ -76,6 +98,13 @@ function seedFrom(id) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
+// 生成第 i 个机器人的真实感昵称（确定性、不重复；i<400 无后缀，之后带序号）。
+function botNickname(i) {
+  const a = NAME_A[i % NAME_A.length];
+  const b = NAME_B[Math.floor(i / NAME_A.length) % NAME_B.length];
+  const seq = Math.floor(i / (NAME_A.length * NAME_B.length));
+  return a + b + (seq > 0 ? String(seq + 1) : '');
+}
 
 // ---------- 账户账本 ----------
 function makeAccount(id, type, name, opts) {
@@ -91,16 +120,34 @@ function makeAccount(id, type, name, opts) {
     reservedCash: 0,            // 买单冻结资金
     position: Math.max(0, Math.floor(Number(opts.position) || 0)),
     reservedQty: 0,             // 卖单冻结股数（仍计入 position）
-    todayBought: 0,             // 当日买入（T+1 不可卖）
+    todayBought: 0,             // 当日买入（仅作展示/统计；解锁改由 buyLocks 时间戳判定）
+    buyLocks: [],               // T+1 买入锁：[{ qty, unlockAt }]，unlockAt=成交时刻+CYCLE_MS
     avgCost: Number(opts.avgCost) || 0,
     realized: 0,
+    dayBuy: 0,                  // 当日买入金额（龙虎榜统计）
+    daySell: 0,                 // 当日卖出金额（龙虎榜统计）
+    botIndex: opts.botIndex != null ? opts.botIndex : null,  // 机器人序号（用于真实昵称/ db 映射）
+    dbUsername: opts.dbUsername || null,                     // 对应 db 账户表的真实注册用户名
     dbChips: null,                      // 玩家欢乐分对账基线（整数）；机器人为 null 不参与
     aggr: opts.aggr != null ? opts.aggr : 0.5,  // 机器人挂单激进度 0~1（1=吃单，0=被动挂单）
     nextDecisionAt: opts.nextDecisionAt || 0,
   };
 }
-// 可卖股数：持仓 - 当日买入 - 已冻结挂卖
-function sellable(a) { return Math.max(0, a.position - a.todayBought - a.reservedQty); }
+// T+1 锁定量：遍历买入锁，统计 unlockAt 尚未到达（>t）的股份。
+// 由绝对时间戳判定，不依赖 step 定时器是否推进到日切，服务重启也能按真实时间解锁。
+function lockedQty(a, t) {
+  if (!a.buyLocks || !a.buyLocks.length) return 0;
+  let q = 0;
+  for (const l of a.buyLocks) if (l.unlockAt > t) q += l.qty;
+  return q;
+}
+// 可卖股数：持仓 - 未到解锁时刻的买入 - 已冻结挂卖
+// 兼容旧账户：无 buyLocks 时回退到 todayBought（迁移逻辑会在 loadState 里补齐 buyLocks）。
+function sellable(a, t) {
+  if (t == null) t = Date.now();
+  const locked = a.buyLocks ? lockedQty(a, t) : (a.todayBought || 0);
+  return Math.max(0, a.position - locked - (a.reservedQty || 0));
+}
 // 总资产：现金 + 冻结资金 + 全部持仓市值（reservedQty 仍在 position 内，不重复计）
 function totalAsset(a, last) {
   return a.cash + a.reservedCash + a.position * last;
@@ -169,6 +216,9 @@ function createExchangeEngine(options) {
       openResult: null,
       callResult: null,
       pendingClose: null,
+      comments: [],          // 机器人社区评论池（追涨杀跌）
+      nextCommentAt: t0 + COMMENT_INTERVAL_MS,
+      dragonTiger: null,     // 每日龙虎榜（收盘生成）
     };
 
     const keys = strategies.keys();
@@ -187,13 +237,17 @@ function createExchangeEngine(options) {
         ? Math.max(1, Math.floor((0.25 + r() * 0.5) * BOT_INIT_CASH / INIT_PRICE))
         : 0;
       const cost = wantPos * INIT_PRICE;
-      const a = makeAccount(id, 'bot', '散户#' + String(i + 1).padStart(4, '0'), {
+      // 真实注册账户：机器人拥有真实感昵称，并映射到 db 账户表的唯一用户名（bot_序号）。
+      const nickname = botNickname(i);
+      const dbUsername = 'bot_' + String(i + 1).padStart(4, '0') + '_' + nickname;
+      const a = makeAccount(id, 'bot', nickname, {
         strategy, params, seed: i + 1,
         cash: roundPrice(BOT_INIT_CASH - cost),
         position: wantPos,
         avgCost: wantPos ? INIT_PRICE : 0,
         aggr: r(),                          // 激进/被动风格混合，避免全体净买导致封板锁死
         nextDecisionAt: t0 + Math.floor(r() * DECISION_JITTER_MS),
+        botIndex: i, dbUsername,
       });
       s.accounts[id] = a;
       s.botIds.push(id);
@@ -206,6 +260,19 @@ function createExchangeEngine(options) {
       if (!fs.existsSync(STATE_FILE)) return null;
       const o = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
       if (!o || o.version !== 1 || !o.accounts) return null;
+      // 一次性迁移：新版本新增的顶层字段在旧持久化文件里不存在，读取时补默认值，
+      // 否则 quote()/step() 直接对 undefined 调 .slice()/.push() 会让服务启动即崩。
+      if (!Array.isArray(o.comments)) o.comments = [];
+      if (!Number.isFinite(o.nextCommentAt)) o.nextCommentAt = now() + COMMENT_INTERVAL_MS;
+      if (o.dragonTiger === undefined) o.dragonTiger = null;
+      // 一次性迁移：旧账户只有 todayBought、无 buyLocks。转成从加载时刻起算一个周期的锁，
+      // 避免升级后旧账户可用量计算回到退化的日切逻辑；新账户本身带 buyLocks:[]。
+      for (const id of Object.keys(o.accounts)) {
+        const a = o.accounts[id];
+        if (a && !Array.isArray(a.buyLocks)) {
+          a.buyLocks = a.todayBought > 0 ? [{ qty: a.todayBought, unlockAt: now() + CYCLE_MS }] : [];
+        }
+      }
       return o;
     } catch (e) { return null; }
   }
@@ -274,14 +341,25 @@ function createExchangeEngine(options) {
     const oldPos = b.position;
     b.position = oldPos + qty;
     b.todayBought += qty;
+    // T+1 时间锁：本笔买入的股份在成交时刻 + 一个完整周期（20 分钟）后才可卖。
+    // 用绝对时钟打戳，与日切/step 定时器解耦；到点即解锁，无需等待 openNewDay。
+    if (!b.buyLocks) b.buyLocks = [];
+    b.buyLocks = b.buyLocks.filter((l) => l.unlockAt > now()); // 顺手清理已解锁记录，避免长期累积
+    b.buyLocks.push({ qty, unlockAt: now() + CYCLE_MS });
     b.avgCost = b.position > 0
       ? roundPrice((b.avgCost * oldPos + paid) / b.position)
       : 0;
     // 卖方
     s.reservedQty -= qty;
     s.position -= qty;
+    if (s.buyLocks && s.buyLocks.length) {
+      s.buyLocks = s.buyLocks.filter((l) => l.unlockAt > now()); // 卖出后同步清理已解锁记录
+    }
     s.cash = roundPrice(s.cash + paid);
     s.realized = roundPrice(s.realized + (price - (s.avgCost || price)) * qty);
+    // 龙虎榜：累计当日买入额（买方）与卖出额（卖方）
+    b.dayBuy = roundPrice((b.dayBuy || 0) + paid);
+    s.daySell = roundPrice((s.daySell || 0) + paid);
     // 行情
     state.lastPrice = roundPrice(price);
     if (price > state.high) state.high = roundPrice(price);
@@ -435,6 +513,20 @@ function createExchangeEngine(options) {
     });
     if (state.candles.length > MAX_CANDLES) state.candles.splice(0, state.candles.length - MAX_CANDLES);
     state.pendingClose = close;
+    // 收盘生成当日龙虎榜：按买入额 / 卖出额分别取前 5 席位（玩家与机器人同池）
+    const all = state.playerIds.concat(state.botIds)
+      .map((id) => state.accounts[id]).filter(Boolean);
+    const toSeat = (a, amount) => ({
+      id: a.id, name: a.name, type: a.type, strategy: a.strategy || null,
+      amount: roundPrice(amount),
+    });
+    const buyTop = all.filter((a) => (a.dayBuy || 0) > 0)
+      .sort((x, y) => y.dayBuy - x.dayBuy).slice(0, DRAGON_TOP_N)
+      .map((a) => toSeat(a, a.dayBuy));
+    const sellTop = all.filter((a) => (a.daySell || 0) > 0)
+      .sort((x, y) => y.daySell - x.daySell).slice(0, DRAGON_TOP_N)
+      .map((a) => toSeat(a, a.daySell));
+    state.dragonTiger = { day: state.day, buyTop, sellTop, close, at: now() };
   }
 
   function openNewDay() {
@@ -446,10 +538,10 @@ function createExchangeEngine(options) {
     state.high = state.prevClose;
     state.low = state.prevClose;
     state.dayVolumeStart = state.stats.totalVolume;
-    // T+1 解冻：昨日买入今日可卖
+    // T+1 解冻 + 龙虎榜当日买卖额清零
     for (const id of state.playerIds.concat(state.botIds)) {
       const a = state.accounts[id];
-      if (a) a.todayBought = 0;
+      if (a) { a.todayBought = 0; a.dayBuy = 0; a.daySell = 0; }
     }
     state.pendingClose = null;
   }
@@ -499,7 +591,7 @@ function createExchangeEngine(options) {
       a.cash = roundPrice(Math.max(0, a.cash - need));
       a.reservedCash = roundPrice(a.reservedCash + need);
     } else {
-      if (sellable(a) < qty) return false;
+      if (sellable(a, now()) < qty) return false;
       a.reservedQty += qty;
     }
     const seq = orderSeq++;
@@ -562,9 +654,50 @@ function createExchangeEngine(options) {
         const off = (0.35 - aggr) * 0.012 * Math.max(0.3, conf);
         let price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.002));
         price = clamp(price, lim.down, lim.up);
-        const qty = Math.floor(Math.min(sellable(a), myAsset * (-gap) * 0.6 / Math.max(price, TICK)));
+        const qty = Math.floor(Math.min(sellable(a, t), myAsset * (-gap) * 0.6 / Math.max(price, TICK)));
         if (qty >= 1) placeOrder(id, 'sell', price, qty, a.strategy);
       }
+    }
+  }
+
+  // 机器人评论：模拟真实股民「追涨杀跌」——依据当前涨跌方向 + 自身策略信号，
+  // 随机挑选若干机器人发言，写入评论池供社区 Tab 与弹幕滚动展示。
+  function genComments(t) {
+    if (!state.botIds.length || t < (state.nextCommentAt || 0)) return;
+    state.nextCommentAt = t + COMMENT_INTERVAL_MS;
+    const base = ctxBase();
+    const lim = limits();
+    const ctx = Object.assign({}, base, {
+      price: state.lastPrice, limitUp: lim.up, limitDown: lim.down,
+    });
+    const chg = state.lastPrice - state.prevClose;
+    // 每次生成 2~4 条，避免刷屏；用确定性随机便于复现
+    const cr = mulberry32(seedFrom('comments') ^ (Math.floor(t / 1000) * 7919) ^ state.day);
+    const n = 2 + Math.floor(cr() * 3);
+    for (let k = 0; k < n; k++) {
+      const id = state.botIds[Math.floor(cr() * state.botIds.length)];
+      const a = state.accounts[id];
+      if (!a) continue;
+      let sig = 0;
+      try {
+        const botCtx = Object.assign({}, ctx, {
+          position: a.position, cash: a.cash, day: state.day,
+          limitUp: lim.up, limitDown: lim.down, price: state.lastPrice,
+        });
+        sig = strategies.signal(a.strategy, botCtx, a.params);
+      } catch (e) { sig = 0; }
+      // 追涨杀跌倾向：涨跌方向权重 + 策略信号权重，涨时偏多、跌时偏空
+      const bias = (chg >= 0 ? 0.5 : -0.5) + (Number.isFinite(sig) ? sig : 0) * 0.5;
+      const bull = bias >= 0;
+      const pool = bull ? BULL_TEXT : BEAR_TEXT;
+      const text = pool[Math.floor(cr() * pool.length)];
+      state.comments.push({
+        t: now(), botId: id, name: a.name, strategy: a.strategy,
+        bull, text, price: state.lastPrice,
+      });
+    }
+    if (state.comments.length > MAX_COMMENTS) {
+      state.comments.splice(0, state.comments.length - MAX_COMMENTS);
     }
   }
 
@@ -599,6 +732,7 @@ function createExchangeEngine(options) {
     } else if (state.phase === PHASE.CALL) {
       botDecide(t);   // 收盘集合竞价：只收集申报，不撮合
     }
+    if (state.lastPrice !== state.prevClose || state.phase !== PHASE.BREAK) genComments(t);
     recordSeries(t);
     if (AUTO_PERSIST && t - lastSaveAt >= PERSIST_MS) save();
     return phaseInfo(t);
@@ -746,8 +880,8 @@ function createExchangeEngine(options) {
     if (side === 'buy' && state.accounts[id].cash + 1e-6 < roundPrice(price * qty)) {
       return { ok: false, error: '可用欢乐分不足' };
     }
-    if (side === 'sell' && sellable(state.accounts[id]) < qty) {
-      return { ok: false, error: '可卖股数不足（T+1 当日买入次日可卖）' };
+    if (side === 'sell' && sellable(state.accounts[id], now()) < qty) {
+      return { ok: false, error: '可卖股数不足（T+1 买入满 20 分钟后可卖）' };
     }
     const ok = placeOrder(id, side, price, qty, 'player');
     if (!ok) return { ok: false, error: '下单失败' };
@@ -790,19 +924,38 @@ function createExchangeEngine(options) {
       })),
       openResult: state.openResult || null,
       callResult: state.callResult || null,
+      // 社区机器人评论（最新在前，最多 40 条）+ 每日龙虎榜
+      comments: state.comments.slice(-40).reverse(),
+      dragonTiger: state.dragonTiger || null,
       ts: now(),
     };
   }
 
+  // 盘口按「价格档位」聚合：同一价位的多个挂单合并为一个档位，量=该价位挂单量之和。
+  // 修复要点：此前逐笔返回导致买1~买10 全是同一价位（同花顺真实盘口每个档位是一个不同价位）。
+  // 支持最多 20 档，供前端五档/十档切换；档位价格与量均来自真实订单簿。
   function orderBook(depth) {
     ensureState();
     depth = Math.max(1, Math.min(20, Number(depth) || 5));
-    const buys = state.buys.filter((o) => o.qty - o.filled > 0)
-      .sort((a, b) => b.price - a.price).slice(0, depth)
-      .map((o) => ({ price: o.price, qty: o.qty - o.filled }));
-    const sells = state.sells.filter((o) => o.qty - o.filled > 0)
-      .sort((a, b) => a.price - b.price).slice(0, depth)
-      .map((o) => ({ price: o.price, qty: o.qty - o.filled }));
+    const buyMap = new Map(), sellMap = new Map();
+    for (const o of state.buys) {
+      const rem = o.qty - o.filled;
+      if (rem <= 0) continue;
+      const p = roundPrice(o.price);
+      buyMap.set(p, (buyMap.get(p) || 0) + rem);
+    }
+    for (const o of state.sells) {
+      const rem = o.qty - o.filled;
+      if (rem <= 0) continue;
+      const p = roundPrice(o.price);
+      sellMap.set(p, (sellMap.get(p) || 0) + rem);
+    }
+    const buys = Array.from(buyMap.entries())
+      .sort((a, b) => b[0] - a[0]).slice(0, depth)
+      .map(([price, qty]) => ({ price, qty }));
+    const sells = Array.from(sellMap.entries())
+      .sort((a, b) => a[0] - b[0]).slice(0, depth)
+      .map(([price, qty]) => ({ price, qty }));
     return { buys, sells };
   }
 
@@ -824,8 +977,10 @@ function createExchangeEngine(options) {
       reservedCash: a.reservedCash,   // 买单冻结欢乐分（仍属玩家，未离开账户）
       liquid: playerLiquid(a),        // 未投入股票的欢乐分 = cash + reservedCash
       position: a.position,
-      sellable: sellable(a),
+      sellable: sellable(a, now()),
       todayBought: a.todayBought,
+      lockedQty: lockedQty(a, now()), // 尚未解锁（T+1）的股数
+      nextUnlockAt: (a.buyLocks || []).reduce((mx, l) => Math.max(mx, l.unlockAt), 0), // 最近一次解锁时间戳
       avgCost: a.avgCost,
       marketValue: roundPrice(a.position * last),
       totalAsset: roundPrice(totalAsset(a, last)),
@@ -862,6 +1017,22 @@ function createExchangeEngine(options) {
     return strategies.STRATEGIES.map((s) => ({ key: s.key, name: s.name, cat: s.cat }));
   }
 
+  // 机器人真实账户清单：供 server 层幂等写入 db 账户表。
+  // 只导出注册所需的最小字段，不含引擎内部账本。
+  function botAccounts() {
+    ensureState();
+    return state.botIds.map((id, i) => {
+      const a = state.accounts[id];
+      return {
+        botId: id,
+        dbUsername: a.dbUsername,
+        nickname: a.name,
+        strategy: a.strategy,
+        botIndex: a.botIndex != null ? a.botIndex : i,
+      };
+    });
+  }
+
   function describe() {
     return {
       symbol: SYMBOL, name: NAME, tick: TICK, initPrice: INIT_PRICE,
@@ -885,7 +1056,7 @@ function createExchangeEngine(options) {
     step, save, reset,
     deposit, withdraw, playerOrder, cancelOrder, portfolio,
     reconcile, takeDirtyPlayers, confirmWriteBack, playerLiquid,
-    quote, orderBook, leaderboard, strategyList, describe,
+    quote, orderBook, leaderboard, strategyList, describe, botAccounts,
     getState: function () { ensureState(); return state; },
     hydrate: function (s) { state = s; return state; },
     reload: function () { state = loadState(); return state; },
@@ -896,5 +1067,5 @@ module.exports = {
   createExchangeEngine,
   PHASE, SYMBOL, NAME, TICK, INIT_PRICE, LIMIT_PCT,
   BOT_COUNT, BOT_INIT_CASH, OPEN_CALL_MS, CONTINUOUS_MS, CALL_MS, BREAK_MS, DAY_MS, CYCLE_MS,
-  roundPrice, mulberry32, sellable,
+  roundPrice, mulberry32, sellable, botNickname,
 };

@@ -21,6 +21,7 @@
   let newsTab = '社区';
   let showAvg = true;          // 分时均价线开关
   let pollTimer = null, boardTimer = null;
+  let lastCommentSig = '';     // 评论池签名：变化时才重渲染弹幕，避免闪烁
 
   // ---------- 工具 ----------
   const num = (v, d) => {
@@ -30,6 +31,13 @@
   };
   const pct = (v) => (Number(v) >= 0 ? '+' : '') + Number(v).toFixed(2) + '%';
   const cls = (v) => (Number(v) > 0 ? 'up' : Number(v) < 0 ? 'down' : 'flat');
+  // T+1 解锁倒计时：把毫秒差格式化为「M 分 S 秒」；已到点返回空串。
+  const unlockIn = (ts) => {
+    const ms = Number(ts || 0) - Date.now();
+    if (!(ms > 0)) return '';
+    const s = Math.ceil(ms / 1000);
+    return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+  };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   function msg(el, text, good) {
@@ -90,7 +98,22 @@
     renderOrderSummary();
     renderPositions();
     renderNews();
+    renderDanmuScroll();
     drawAll();
+  }
+  // 图表区弹幕气泡：滚动展示机器人最新一条追涨杀跌评论
+  function renderDanmuScroll() {
+    const el = $('chatBubble');
+    if (!el) return;
+    const comments = (quote && quote.comments) || [];
+    if (!comments.length) return;
+    const sig = comments[0].botId + '|' + comments[0].t;
+    if (sig === lastCommentSig) return;
+    lastCommentSig = sig;
+    const c = comments[0];
+    el.textContent = c.name + '：' + c.text;
+    el.className = 'ths-chat-bubble ' + (c.bull ? 'bull' : 'bear');
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   async function refreshPortfolio() {
     if (!token) return;
@@ -199,6 +222,16 @@
     const n = estimateNet(ser);
     return (n >= 0 ? '+' : '-') + yi(Math.abs(n) * quote.price);
   }
+  // 策略 key → 中文名（龙虎榜/研报展示用；未收录则原样返回）
+  const STRAT_NAMES = {
+    ma_cross: '双均线', ema_resonance: 'EMA共振', turtle: '海龟通道', boll_break: '布林突破',
+    boll_revert: '布林回归', rsi: 'RSI超买超卖', macd: 'MACD', kdj: 'KDJ', keltner: 'Keltner',
+    momentum: '动量', roc: 'ROC', grid: '网格', volume_price: '量价齐升', air_fuel: '空中加油',
+    limit_up_chase: '打板', dip_buy: '抄底', dca: '定投', contrarian: '逆势反转',
+    ma_deviation: '均线回归', sentiment: '情绪交易', breakout: '突破', trend: '趋势跟踪',
+    mean_revert: '均值回归', volume_break: '放量突破', pullback: '回调买入',
+  };
+  function strategyName(key) { return STRAT_NAMES[key] || key || ''; }
 
   // ---------- 盘口 ----------
   function renderBook() {
@@ -283,7 +316,9 @@
         <div class="l1"><b>钻石股 DIAMOND</b><span class="${pc}">${pctFrom(p.pnl, p.totalAsset)}</span></div>
         <div class="l2"><span>持仓 ${p.position} 股 · 可卖 ${p.sellable}</span><span>成本 ${num(p.avgCost)}</span></div>
         <div class="l2"><span>市值 ${num(p.marketValue)}</span><span class="${pc}">盈亏 ${num(p.pnl)}</span></div>
-        ${p.todayBought ? `<div class="l2"><span>今日买入 ${p.todayBought} 股（T+1 次日可卖）</span></div>` : ''}
+        ${p.lockedQty > 0
+          ? `<div class="l2"><span>锁定 ${p.lockedQty} 股（T+1，${unlockIn(p.nextUnlockAt) ? '约 ' + unlockIn(p.nextUnlockAt) + '后可卖' : '即将解锁'}</span></div>`
+          : ''}
       </div>`;
     } else if (posTab === 'order') {
       const orders = p.orders || [];
@@ -342,10 +377,22 @@
       h += `<div class="ths-nb-card"><div class="t">买卖盘口</div><div class="d">买一 <b class="up">${b1 ? num(b1.price) + ' × ' + b1.qty : '—'}</b>　卖一 <b class="down">${s1 ? num(s1.price) + ' × ' + s1.qty : '—'}</b></div></div>`;
     }
     if (newsTab === '公告') {
-      h += '<div class="ths-nb-card"><div class="t">交易规则</div><div class="d">涨跌停 ±20%（对前收盘四舍五入到 0.01）；T+1 当日买入次日可卖；开盘集合竞价 1 分钟 + 连续竞价 13 分钟（参照 A 股逐笔撮合）+ 收盘集合竞价 1 分钟为一天，休盘 5 分钟。集合竞价按最大成交量定价，连续竞价价格优先、时间优先。</div></div>';
+      h += '<div class="ths-nb-card"><div class="t">交易规则</div><div class="d">涨跌停 ±20%（对前收盘四舍五入到 0.01）；T+1 买入满 20 分钟可卖；开盘集合竞价 1 分钟 + 连续竞价 13 分钟（参照 A 股逐笔撮合）+ 收盘集合竞价 1 分钟为一天，休盘 5 分钟。集合竞价按最大成交量定价，连续竞价价格优先、时间优先。</div></div>';
     }
     if (newsTab === '简况') {
       h += '<div class="ths-nb-card"><div class="t">标的简况</div><div class="d">钻石股为游戏内唯一撮合标的，总流通股 200 万股，每股面值 1 元（1 分 = 1 元），欢乐分直接交易。无外部报价，价格完全由玩家与 AI 散户挂单撮合形成。市值/市盈为展示用换算值。</div></div>';
+      // 每日龙虎榜：收盘按当日买入额/卖出额排名前 5 席位
+      const dt = quote && quote.dragonTiger;
+      if (dt) {
+        const seatRows = (arr) => arr.length
+          ? arr.map((x, i) => `<div class="ths-nb-row"><span class="k">${i + 1}. ${esc(x.name)}${x.type === 'player' ? ' <em class="me-tag">玩家</em>' : ''}</span><span class="v">${num(x.amount)}${x.strategy ? ' <small>' + esc(strategyName(x.strategy)) + '</small>' : ''}</span></div>`).join('')
+          : '<div class="d">当日无成交席位</div>';
+        h += `<div class="ths-nb-card"><div class="t">龙虎榜 · 第 ${dt.day} 天<span class="ths-nb-tag">收盘</span></div>` +
+          '<div class="ths-lhb-sub">买入金额前 5</div>' + seatRows(dt.buyTop || []) +
+          '<div class="ths-lhb-sub">卖出金额前 5</div>' + seatRows(dt.sellTop || []) + '</div>';
+      } else {
+        h += '<div class="ths-nb-card"><div class="t">龙虎榜</div><div class="d">收盘后生成当日买入/卖出金额前 5 席位。</div></div>';
+      }
     }
     if (newsTab === '研报') {
       const top = d && d.botTop ? d.botTop.slice(0, 5) : [];
@@ -362,7 +409,18 @@
       const v = load(VOTE_KEY, { up: 50, down: 50, n: 0 });
       const danmu = load(DANMU_KEY, []);
       h += `<div class="ths-nb-card"><div class="t">市场情绪 · ${v.n} 人参与</div><div class="d">看涨 <b class="up">${v.up}%</b>　看跌 <b class="down">${v.down}%</b></div></div>`;
-      if (danmu.length) h += '<div class="ths-nb-card"><div class="t">弹幕</div><div class="d">' + danmu.slice(-6).reverse().map((s) => '· ' + esc(s)).join('<br>') + '</div></div>';
+      // 机器人追涨杀跌评论（真实注册账户名），最新在前
+      const comments = (quote && quote.comments) || [];
+      if (comments.length) {
+        h += '<div class="ths-nb-card"><div class="t">实时讨论<span class="ths-nb-tag">AI 散户</span></div><div class="ths-comments">' +
+          comments.slice(0, 20).map((c) => {
+            const tm = new Date(c.t);
+            const time = String(tm.getHours()).padStart(2, '0') + ':' + String(tm.getMinutes()).padStart(2, '0');
+            const tag = c.bull ? '<i class="bull">看多</i>' : '<i class="bear">看空</i>';
+            return `<div class="thsc"><span class="who">${tag}${esc(c.name)}</span><span class="txt">${esc(c.text)}</span><span class="tm">${time}</span></div>`;
+          }).join('') + '</div></div>';
+      }
+      if (danmu.length) h += '<div class="ths-nb-card"><div class="t">我的弹幕</div><div class="d">' + danmu.slice(-6).reverse().map((s) => '· ' + esc(s)).join('<br>') + '</div></div>';
     }
     body.innerHTML = h || '<div class="ths-empty">暂无内容</div>';
   }
@@ -569,7 +627,7 @@
         <li>连续竞价：参照 A 股 9:30~11:30 逐笔撮合，价格优先、时间优先，成交价取先挂单方的申报价格。</li>
         <li>收盘集合竞价：按最大成交量原则定价出收盘价，未成交申报收盘全部撤销。</li>
         <li>涨跌停：前收盘价 ×(1±20%)，四舍五入到 0.01。</li>
-        <li>T+1：当日买入次日才能卖出。</li>
+        <li>T+1：买入成交后满一个完整周期（20 分钟）即可卖出，无需等到日切或休盘结束；每笔买入按各自的成交时刻独立计时，卖出按先进先出解锁。</li>
       </ul>
       <h4>资金与标的</h4>
       <p>钻石股为唯一标的，价格完全由全体玩家与 2000 名 AI 散户的真实挂单撮合驱动，无外部报价。账户欢乐分直接用于交易（1 分 = 1 元）：买入即持仓、卖出即回分，无需入金/出金。总流通股 200 万股、每股面值 1 元。市值/流通/市盈为展示用换算值，非真实财务数据。</p>
@@ -612,6 +670,14 @@
     $('favBtn').onclick = () => { const on = localStorage.getItem('zjh_ex_fav') === '1'; localStorage.setItem('zjh_ex_fav', on ? '0' : '1'); $('favBtn').firstElementChild.textContent = on ? '加自选' : '已自选'; };
     $('menuBtn').onclick = () => openSheet('helpSheet');
     $('phaseBtn').onclick = () => { newsTab = '公告'; syncNewsTabs(); renderNews(); };
+    // 底部股票报价：回到分时图顶部（同花顺点击股票名定位到主图）
+    $('quoteShort').onclick = () => { tf = 'line'; syncPeriodTabs(); renderQuote(); drawAll(); $('chart').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    // 盘后/集合竞价条折叠箭头：展开时跳转到看点里的集合竞价结果
+    $('afterFold').onclick = () => {
+      const bar = $('afterFold').parentElement;
+      bar.classList.toggle('expanded');
+      if (bar.classList.contains('expanded')) { newsTab = '看点'; syncNewsTabs(); renderNews(); $('newsBody').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
+    };
     if (localStorage.getItem('zjh_ex_fav') === '1') $('favBtn').firstElementChild.textContent = '已自选';
 
     $('sideBuy').onclick = () => setSide('buy');
@@ -646,7 +712,7 @@
     $('periodTabs').onclick = (e) => {
       const t = e.target.getAttribute('data-tf'); if (!t) return;
       tf = t;
-      $('periodTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target));
+      syncPeriodTabs();
       renderQuote(); drawAll();   // 先行情头再绘图，让 K 线元信息（X根）不被均价覆盖
     };
     $('morePeriod').onclick = () => { newsTab = '简况'; syncNewsTabs(); renderNews(); };
@@ -675,6 +741,9 @@
   }
   function syncNewsTabs() {
     $('newsTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-nt') === newsTab));
+  }
+  function syncPeriodTabs() {
+    $('periodTabs').querySelectorAll('button[data-tf]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-tf') === tf));
   }
 
   async function init() {

@@ -451,10 +451,66 @@ async function createAccount(username, password, profile) {
   return { ok: true, account: { ...account } };
 }
 
+// ---- 机器人真实注册账户：批量幂等 seed ----
+// 钻石交易所的 2000 个 AI 散户以真实账户形式写入账户表，role='bot' 标记隔离。
+// 密码为不可登录的随机串（机器人不提供登录入口），所有账户共享同一 salt/hash 以降低开销。
+// 幂等：已存在的用户名跳过；仅在启动时后台执行一次，不阻塞服务。
+const BOT_ROLE = 'bot';
+function isBotAccount(acc) {
+  return !!acc && String(acc.role || '') === BOT_ROLE;
+}
+async function seedBotAccounts(bots) {
+  if (!Array.isArray(bots) || !bots.length) return { ok: true, created: 0, skipped: 0 };
+  const existing = new Set(await listUsernames());
+  let created = 0, skipped = 0;
+  // 共享一组不可登录的凭证（随机密码不对外暴露）
+  const botPwd = 'bot_' + Math.random().toString(36).slice(2) + '_no_login';
+  const { salt, hash } = hashPassword(botPwd);
+  let loopCount = 0;
+  for (const b of bots) {
+    // 每 100 个让出一次事件循环，避免 2000 个同步插入卡住 HTTP 健康检查/撮合循环
+    if ((++loopCount % 100) === 0) await new Promise((r) => setImmediate(r));
+    const name = String(b.dbUsername || b.nickname || '').trim();
+    if (!name || existing.has(name)) { skipped++; continue; }
+    const pf = normalizeProfile({ role: BOT_ROLE, ageConfirmed: true }, name);
+    // 直接走 createAccount 会二次生成哈希；这里复用共享哈希，逐个后端写入。
+    let ok = false;
+    try {
+      if (backend === 'workbuddy') {
+        const r = await wbRpc('wb_account_create', {
+          p_username: name, p_password_hash: hash, p_salt: salt,
+          p_nickname: name, p_role: BOT_ROLE, p_age: 1, p_created: Date.now(),
+        });
+        ok = !!(r && r.ok);
+      } else if (backend === 'supabase') {
+        const row = { username: name, password_hash: hash, salt, chips: Number(b.chips) || 200,
+          daily_date: null, daily_claimed: 0, created_at: Date.now(),
+          nickname: name, role: BOT_ROLE, age_confirmed: 1, is_admin: 0 };
+        await sbFetch('POST', '', [row]); ok = true;
+      } else if (backend === 'sqlite') {
+        sqlite.prepare(
+          'INSERT OR IGNORE INTO accounts (username,password_hash,salt,chips,daily_date,daily_claimed,created_at,nickname,role,age_confirmed,is_admin) VALUES (?,?,?,?,?,?,?,?,?,?,?)'
+        ).run(name, hash, salt, Number(b.chips) || 200, null, 0, Date.now(), name, BOT_ROLE, 1, 0);
+        ok = true;
+      } else {
+        const id = nextJsonId();
+        memAccounts[String(id)] = { id: String(id), username: name, password_hash: hash, salt,
+          chips: Number(b.chips) || 200, daily_date: null, daily_claimed: 0, created_at: Date.now(),
+          nickname: name, role: BOT_ROLE, age_confirmed: 1, is_admin: 0 };
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (ok) { existing.add(name); created++; } else { skipped++; }
+  }
+  if (backend === 'json' && (created > 0)) await saveJson();
+  return { ok: true, created, skipped };
+}
+
 // ---- 登录校验 ----
 async function authenticate(username, password) {
   const acc = await getAccountByUsername(username);
   if (!acc) return { ok: false, error: '账号不存在' };
+  if (isBotAccount(acc)) return { ok: false, error: '该账户不可登录' };
   if (!verifyPassword(password, acc.salt, acc.password_hash)) return { ok: false, error: '密码错误' };
   return { ok: true, account: acc };
 }
@@ -1154,6 +1210,7 @@ async function removeFriend(accountId, friendName) {
 module.exports = {
   init, getBackend, getAccountByUsername, getAccountById, listUsernames,
   createAccount, authenticate, transfer, claimDaily, dailyStatus, setChips,
+  seedBotAccounts, isBotAccount,
   updateProfile, publicProfile, normalizeProfile,
   listAllAccounts, adminUpdateAccount, adminDeleteAccount, isAdminAccount, hasAdmin, ADMIN_USERNAME,
   listSuggestions, addSuggestion, replySuggestion, deleteSuggestion, getSuggestionsBackend,
