@@ -235,68 +235,80 @@
     jilan:     { name: '时间馈赠', desc: '每场第一次有友军阵亡时，以 40% 生命将其复活' },
   };
 
-  // ==================== 3. 装备（8 基础 + 合成大件） ====================
+  // ==================== 3. 装备（8 基础 + 金铲铲，对齐「天选福星」） ====================
+  // 基础装属性对齐官方天选福星/S4：暴风大剑 +攻击、反曲之弓 +攻速、无用大棒 +法强、
+  // 女神之泪 +法力、巨人腰带 +生命、负极斗篷 +魔抗（本作无魔抗，折算为减伤 dr）、
+  // 拳套 +暴击、锁子甲 +护甲、金铲铲（转职用）。
   const ITEMS = {
-    sword: { name: '暴风大剑', icon: '🗡', stat: { atk: 12 } },
-    bow:   { name: '反曲之弓', icon: '🏹', stat: { crit: 0.12 } },
+    sword: { name: '暴风大剑', icon: '🗡', stat: { atk: 15 } },
+    bow:   { name: '反曲之弓', icon: '🏹', stat: { as: 0.15 } },
     rod:   { name: '无用大棒', icon: '🪄', stat: { sp: 0.15 } },
-    tear:  { name: '女神之泪', icon: '💧', stat: { mana: 20 } },
-    belt:  { name: '巨人腰带', icon: '🎽', stat: { hp: 180 } },
-    cloak: { name: '负极斗篷', icon: '🧥', stat: { armor: 18 } },
-    glove: { name: '拳套',     icon: '🧤', stat: { as: 0.10 } },
-    vest:  { name: '锁子甲',   icon: '🛡', stat: { hp: 120, armor: 12 } },
-    spatula: { name: '金铲铲', icon: '🥄', stat: { hp: 60 } },
+    tear:  { name: '女神之泪', icon: '💧', stat: { mana: 15 } },
+    belt:  { name: '巨人腰带', icon: '🎽', stat: { hp: 200 } },
+    cloak: { name: '负极斗篷', icon: '🧥', stat: { dr: 0.08 } },
+    glove: { name: '拳套',     icon: '🧤', stat: { crit: 0.20 } },
+    vest:  { name: '锁子甲',   icon: '🛡', stat: { armor: 20 } },
+    spatula: { name: '金铲铲', icon: '🥄', stat: {} },
   };
-  // 两件基础装合成的成品表（key 按字母序：belt < bow < cloak < glove < rod < sword < tear < vest）
-  // 8 种基础装两两组合共 36 种成品，全部命名（不再退化成「铁剑+反曲弓」的属性叠加）
+  // 36 件成品装名称与合成公式对齐官方「天选福星」合成表；属性按本作战斗模型近似落地。
+  // 本作战斗只有 atk/hp/armor/crit/sp/mana/as/dr 及吸血/技能暴击，官方特效据此折算。
+  // key 按字母序：belt < bow < cloak < glove < rod < spatula < sword < tear < vest
   const CRAFT = {
-    'belt+belt':   { name: '狂徒铠甲',   icon: '💪', stat: { hp: 480 } },
-    'belt+bow':    { name: '猎手腰带',   icon: '🏹', stat: { hp: 200, crit: 0.20 } },
-    'belt+cloak':  { name: '铁壁',       icon: '🧱', stat: { hp: 260, armor: 28 } },
-    'belt+glove':  { name: '快手腰带',   icon: '🧤', stat: { hp: 220, as: 0.15 } },
-    'belt+rod':    { name: '法血石',     icon: '🪄', stat: { hp: 220, sp: 0.20 } },
-    'belt+sword':  { name: '血刃',       icon: '🗡️', stat: { atk: 25, hp: 220 } },
-    'belt+tear':   { name: '灵泉腰带',   icon: '💧', stat: { hp: 200, mana: 30 } },
-    'belt+vest':   { name: '重装',       icon: '🛡', stat: { hp: 380, armor: 25 } },
-    'bow+bow':     { name: '轻语',       icon: '🏹', stat: { crit: 0.30 } },
-    'bow+cloak':   { name: '游侠披风',   icon: '🧥', stat: { crit: 0.18, armor: 25 } },
-    'bow+glove':   { name: '千机',       icon: '🎯', stat: { crit: 0.20, as: 0.20 } },
-    'bow+rod':     { name: '灵弓',       icon: '✨', stat: { crit: 0.15, sp: 0.25 } },
-    'bow+sword':   { name: '破军',       icon: '🎯', stat: { atk: 20, crit: 0.25 } },
-    'bow+tear':    { name: '追星',       icon: '🌠', stat: { crit: 0.15, mana: 28 } },
-    'bow+vest':    { name: '疾影甲',     icon: '🥋', stat: { crit: 0.15, hp: 200, armor: 15 } },
-    'cloak+cloak': { name: '龙牙',       icon: '🐉', stat: { armor: 45 } },
-    'cloak+glove': { name: '影舞',       icon: '🌪', stat: { armor: 25, as: 0.18 } },
-    'cloak+rod':   { name: '法袍',       icon: '📜', stat: { armor: 25, sp: 0.22 } },
-    'cloak+sword': { name: '坚刃',       icon: '🔱', stat: { atk: 20, armor: 25 } },
-    'cloak+tear':  { name: '静心斗篷',   icon: '🧘', stat: { armor: 25, mana: 30 } },
-    'cloak+vest':  { name: '玄甲',       icon: '🏯', stat: { armor: 40, hp: 240 } },
-    'glove+glove': { name: '疾风拳套',   icon: '🥊', stat: { as: 0.30 } },
-    'glove+rod':   { name: '灵巧法印',   icon: '🌀', stat: { as: 0.15, sp: 0.22 } },
-    'glove+sword': { name: '追风剑',     icon: '⚡', stat: { as: 0.15, atk: 22 } },
-    'glove+tear':  { name: '快手灵符',   icon: '🔖', stat: { as: 0.15, mana: 28 } },
-    'glove+vest':  { name: '轻甲拳',     icon: '🤜', stat: { as: 0.15, hp: 200, armor: 15 } },
-    'rod+rod':     { name: '法神之杖',   icon: '✨', stat: { sp: 0.55 } },
-    'rod+sword':   { name: '魔剑',       icon: '🗡️', stat: { sp: 0.20, atk: 25 } },
-    'rod+tear':    { name: '工匠锤',     icon: '🔨', stat: { sp: 0.25, mana: 25 } },
-    'rod+vest':    { name: '法甲',       icon: '🔮', stat: { sp: 0.20, hp: 200, armor: 15 } },
-    'sword+sword': { name: '巨剑',       icon: '⚔️', stat: { atk: 40 } },
-    'sword+tear':  { name: '蓝刃',       icon: '🌊', stat: { atk: 22, mana: 25 } },
-    'sword+vest':  { name: '战甲刃',     icon: '⚔️', stat: { atk: 20, hp: 180, armor: 18 } },
-    'tear+tear':   { name: '蓝霸符',     icon: '💠', stat: { mana: 50 } },
-    'tear+vest':   { name: '灵甲',       icon: '🔷', stat: { mana: 30, hp: 180, armor: 15 } },
-    'vest+vest':   { name: '重甲',       icon: '🏰', stat: { hp: 260, armor: 30 } },
-    // ---- 金铲铲转职纹章：给携带者额外 +1 个羁绊（名称与官方 S4 转职表一致）----
-    'belt+spatula':   { name: '斗士纹章',   icon: '💪', trait: 'doushi',      stat: {} },
-    'bow+spatula':    { name: '神射手纹章', icon: '🎯', trait: 'shenshe',     stat: {} },
-    'cloak+spatula':  { name: '秘术师纹章', icon: '🔮', trait: 'mishu',       stat: {} },
-    'glove+spatula':  { name: '刺客纹章',   icon: '🔪', trait: 'cike',        stat: {} },
-    'rod+spatula':    { name: '魔法师纹章', icon: '✨', trait: 'mofashi',     stat: {} },
-    'spatula+sword':  { name: '天神纹章',   icon: '⚡', trait: 'tianshen',    stat: {} },
-    'spatula+tear':   { name: '福星纹章',   icon: '🧧', trait: 'fuxing',      stat: {} },
-    'spatula+vest':   { name: '重装战士纹章', icon: '🧱', trait: 'zhongzhuang', stat: {} },
-    // 铲子 + 铲子：官方就是「自然之力」，不转职，直接 +1 上阵人口
-    'spatula+spatula':{ name: '自然之力',   icon: '🌌', pop: 1, stat: {} },
+    // ---- 暴风大剑系 ----
+    'sword+sword': { name: '锐利之刃',     icon: '⚔️', stat: { atk: 30 } },
+    'bow+sword':   { name: '巨人捕手',     icon: '🎯', stat: { atk: 20, as: 0.10 } },
+    'rod+sword':   { name: '海克斯科技枪刃', icon: '🔫', stat: { atk: 15, sp: 0.15, drain: 0.25 } },
+    'sword+tear':  { name: '朔极之矛',     icon: '🔱', stat: { atk: 15, mana: 20 } },
+    'sword+vest':  { name: '夜之锋刃',     icon: '🌙', stat: { atk: 15, armor: 20 } },
+    'cloak+sword': { name: '汲取剑',       icon: '🩸', stat: { atk: 15, dr: 0.12, drain: 0.20 } },
+    'belt+sword':  { name: '基克的先驱',   icon: '📯', stat: { atk: 15, hp: 200 } },
+    'glove+sword': { name: '无尽之刃',     icon: '🗡️', stat: { atk: 15, crit: 0.25, critdmg: 0.40 } },
+    // ---- 反曲之弓系 ----
+    'bow+bow':     { name: '疾射火炮',     icon: '🏹', stat: { as: 0.30 } },
+    'bow+rod':     { name: '鬼索的狂暴之刃', icon: '🌀', stat: { as: 0.15, sp: 0.15 } },
+    'bow+tear':    { name: '斯塔缇克电刃', icon: '⚡', stat: { as: 0.15, mana: 15 } },
+    'bow+vest':    { name: '泰坦的坚决',   icon: '🛡', stat: { as: 0.15, armor: 20, hp: 100 } },
+    'bow+cloak':   { name: '卢安娜的飓风', icon: '🌪', stat: { as: 0.15, dr: 0.08 } },
+    'belt+bow':    { name: '兹若特传送门', icon: '🌀', stat: { as: 0.15, hp: 200 } },
+    'bow+glove':   { name: '最后的轻语',   icon: '🎯', stat: { as: 0.15, crit: 0.20 } },
+    // ---- 无用大棒系 ----
+    'rod+rod':     { name: '班克斯的魔法帽', icon: '🎩', stat: { sp: 0.40 } },
+    'rod+tear':    { name: '大天使之杖',   icon: '👼', stat: { sp: 0.15, mana: 20 } },
+    'rod+vest':    { name: '钢铁烈阳之匣', icon: '☀️', stat: { sp: 0.15, armor: 20 } },
+    'cloak+rod':   { name: '离子火花',     icon: '🔥', stat: { sp: 0.15, dr: 0.08 } },
+    'belt+rod':    { name: '莫雷洛秘典',   icon: '📕', stat: { sp: 0.15, hp: 200 } },
+    'glove+rod':   { name: '珠光护手',     icon: '🌸', stat: { sp: 0.15, crit: 0.20, skillCrit: 1 } },
+    // ---- 女神之泪系 ----
+    'tear+tear':   { name: '蓝霸符',       icon: '💠', stat: { mana: 30 } },
+    'tear+vest':   { name: '圣盾使的誓约', icon: '🔷', stat: { mana: 15, armor: 20 } },
+    'cloak+tear':  { name: '能量圣杯',     icon: '🏆', stat: { mana: 15, dr: 0.08 } },
+    'belt+tear':   { name: '救赎',         icon: '✚', stat: { mana: 15, hp: 200 } },
+    'glove+tear':  { name: '正义之手',     icon: '🤲', stat: { mana: 15, crit: 0.15, drain: 0.15 } },
+    // ---- 锁子甲系 ----
+    'vest+vest':   { name: '棘刺背心',     icon: '🌵', stat: { armor: 40 } },
+    'cloak+vest':  { name: '石像鬼石板甲', icon: '🗿', stat: { armor: 20, dr: 0.10 } },
+    'belt+vest':   { name: '日炎斗篷',     icon: '🔥', stat: { armor: 20, hp: 200 } },
+    'glove+vest':  { name: '静止法衣',     icon: '📜', stat: { armor: 20, crit: 0.15 } },
+    // ---- 负极斗篷系 ----
+    'cloak+cloak': { name: '巨龙之爪',     icon: '🐉', stat: { dr: 0.20 } },
+    'belt+cloak':  { name: '灵风',         icon: '🌬', stat: { dr: 0.08, hp: 200 } },
+    'cloak+glove': { name: '水银',         icon: '💧', stat: { dr: 0.08, crit: 0.15 } },
+    // ---- 巨人腰带系 ----
+    'belt+belt':   { name: '狂徒铠甲',     icon: '💪', stat: { hp: 400 } },
+    'belt+glove':  { name: '破防者',       icon: '✊', stat: { hp: 200, crit: 0.15 } },
+    // ---- 拳套系 ----
+    'glove+glove': { name: '秘法手套',     icon: '🧤', stat: { crit: 0.30 } },
+    // ---- 金铲铲转职纹章：对齐官方天选福星 8 大转职（福星纹章保留为福星模式核心）----
+    'spatula+sword':  { name: '天神纹章',       icon: '⚡', trait: 'tianshen', stat: {} },
+    'bow+spatula':    { name: '决斗大师纹章',   icon: '🌀', trait: 'juedou',    stat: {} },
+    'rod+spatula':    { name: '魔法师纹章',     icon: '✨', trait: 'mofashi',   stat: {} },
+    'cloak+spatula':  { name: '永恒之森纹章',   icon: '🌳', trait: 'senlin',    stat: {} },
+    'belt+spatula':   { name: '三国猛将纹章',   icon: '🀄', trait: 'sanguo',    stat: {} },
+    'glove+spatula':  { name: '刺客纹章',       icon: '🔪', trait: 'cike',      stat: {} },
+    'spatula+tear':   { name: '福星纹章',       icon: '🧧', trait: 'fuxing',    stat: {} },
+    'spatula+vest':   { name: '重装战士纹章',   icon: '🧱', trait: 'zhongzhuang', stat: {} },
+    // 铲子 + 铲子：官方「金铲铲冠冕」，+1 上阵人口
+    'spatula+spatula':{ name: '金铲铲冠冕',     icon: '👑', pop: 1, stat: {} },
   };
 
 
@@ -377,24 +389,54 @@
     m_xianfeng: { name: '峡谷先锋', icon: '🦏', role: 'tank',    range: 1, hp: 3600, atk: 118, armor: 36, crit: 0.08, skill: S('破阵冲锋', 'stun', 1.6, 85, '击晕目标并造成伤害') },
     m_yuangu:   { name: '远古巨龙', icon: '🐉', role: 'bruiser', range: 2, hp: 4400, atk: 132, armor: 40, crit: 0.10, skill: S('远古龙息', 'aoe', 1.2, 80, '横扫全体') },
   };
-  // 野怪回合：1-3 开局三连（送装备），之后 7/11/15/19/23/27 对应 2-7 ~ 7-7
-  const MONSTER_ROUNDS = [1, 2, 3, 7, 11, 15, 19, 23, 27];
+  // 野怪回合（对齐官方阶段结构）：1-2/1-3/1-4 开局三连小兵 → 之后每阶段末一场
+  //   第 7/11/15/19/23/27 回合 = 石甲虫 / 暗影狼 / 锋喙鸟 / 炼狱亚龙 / 峡谷先锋 / 远古巨龙
+  const MONSTER_ROUNDS = [2, 3, 4, 7, 11, 15, 19, 23, 27];
 
-  // 回合编排：选秀与机遇错开（避免同一回合两件事）
-  const AUGMENT_ROUNDS = [3, 6, 9];
-  const CAROUSEL_ROUNDS = [2, 5, 8];
+  // 回合编排（对齐官方）：1-1 开局选秀、2-1/3-2/4-2 强化符文、每阶段第 4 回合（x-4）选秀
+  //   本作每阶段 4 回合：阶段1 = 1~4，阶段2 = 5~8，阶段3 = 9~12 …
+  const AUGMENT_ROUNDS = [5, 10, 14];                  // 2-1 / 3-2 / 4-2
+  // 强化符文品质随阶段提升（官方：2-1 偏银 / 3-2 偏金 / 4-2 偏棱彩）
+  const AUGMENT_TIER_BY_ROUND = { 5: [1, 1, 2], 10: [2, 2, 3], 14: [3, 3, 3] };
+  const CAROUSEL_ROUNDS = [1, 8, 12, 16, 20, 24, 28];  // 1-1 + 每阶段 x-4
   const AUGMENT_REROLL_COST = 2;   // 符文刷新：花 2 金重随（对齐金铲铲强化符文刷新）
 
+  // 商店各费概率（对齐金铲铲/云顶 S4 官方「各阶弈子出现几率」）
+  //  5级 45/30/20/5/0 · 6级 30/35/25/10/0 · 7级 19/35/30/15/1 · 8级 14/20/35/25/6 · 9级 10/15/30/30/15
   const POOL_COUNT = { 1: 29, 2: 22, 3: 18, 4: 12, 5: 10 };
   const SHOP_ODDS = {
     1: [100, 0, 0, 0, 0], 2: [100, 0, 0, 0, 0], 3: [75, 25, 0, 0, 0],
-    4: [55, 30, 15, 0, 0], 5: [45, 33, 20, 2, 0], 6: [30, 40, 25, 5, 0],
-    7: [19, 35, 35, 10, 1], 8: [16, 20, 35, 25, 4], 9: [9, 15, 30, 30, 16],
+    4: [55, 30, 15, 0, 0], 5: [45, 30, 20, 5, 0], 6: [30, 35, 25, 10, 0],
+    7: [19, 35, 30, 15, 1], 8: [14, 20, 35, 25, 6], 9: [10, 15, 30, 30, 15],
   };
 
-  // 天选之人：每次刷新有概率把其中一格变成天选（等级越高越容易出）
-  // 官方「天选福星」里天选出现率随等级上升，这里用同一思路自建数值。
-  const CHOSEN_ODDS = { 1: 0.30, 2: 0.32, 3: 0.35, 4: 0.38, 5: 0.42, 6: 0.48, 7: 0.55, 8: 0.62, 9: 0.70 };
+  // 天选之人（对齐官方 S4）：
+  //   ① 总出现概率固定 30%（与等级无关）
+  //   ② 天选出现时按等级的费用分布抽取是几费（1~3 级只出 1 费；8 级不再出 5 费天选）
+  const CHOSEN_CHANCE = 0.30;
+  const CHOSEN_COST_ODDS = {
+    1: [100, 0, 0, 0, 0], 2: [100, 0, 0, 0, 0], 3: [100, 0, 0, 0, 0],
+    4: [40, 60, 0, 0, 0], 5: [20, 50, 30, 0, 0], 6: [10, 45, 45, 0, 0],
+    7: [0, 30, 40, 30, 0], 8: [0, 20, 40, 40, 0], 9: [0, 0, 30, 40, 30],
+  };
+  // 天选之人固定加成（对齐官方 S4 名单）：
+  //   全员额外 +200 生命，再按英雄固定获得 4 类之一：
+  //   +400 生命（共 600）/ +30% 法术强度 / +30 攻击力 / -25% 法力消耗
+  const CHOSEN_HP = ['gailun', 'feiaona', 'airuiliya', 'yatuokexi', 'sunwukong', 'jiaakesi', 'liqing', 'tamu',
+    'sezhuangni', 'maokai', 'sailasi', 'shen', 'yongen', 'jiawensishi', 'hekalimu', 'nunu', 'seti', 'wei', 'yilisi'];
+  const CHOSEN_SP = ['moganna', 'cuisite', 'jinx', 'anni', 'weijia', 'lisangzhuo', 'dianna', 'kainan', 'kalishita',
+    'akali', 'weien', 'ruiwen', 'qianjue', 'ahu', 'naideli', 'kaiyin', 'katelinnuo', 'yifulin'];
+  const CHOSEN_ATK = ['tailong', 'efeilius', 'jie', 'aishi', 'wolike', 'zhaoxin', 'yasuo', 'jin'];
+  const CHOSEN_MANA = ['namei', 'jiana', 'jilan', 'lakesi', 'chuishi', 'kaxiao', 'liliya', 'timo', 'youmi', 'azier', 'lulu', 'yizeruier', 'paike'];
+  const CHOSEN_BONUS = {};
+  Object.keys(UNITS).forEach((k) => {
+    const cb = { type: 'hp', hp: 200 };           // 官方：天选基础 +200 生命
+    if (CHOSEN_HP.indexOf(k) >= 0) cb.hp += 400;   // 生命类：共 +600
+    else if (CHOSEN_SP.indexOf(k) >= 0) { cb.type = 'sp'; cb.sp = 0.30; }
+    else if (CHOSEN_ATK.indexOf(k) >= 0) { cb.type = 'atk'; cb.atk = 30; }
+    else if (CHOSEN_MANA.indexOf(k) >= 0) { cb.type = 'mana'; cb.manaMaxMul = 0.75; }
+    CHOSEN_BONUS[k] = cb;
+  });
 
   const MAX_LEVEL = 9;
   const MAX_BENCH = 9;
@@ -533,6 +575,19 @@
 
   const baseOf = (key) => UNITS[key] || MONSTERS[key] || null;
 
+  // 玩家对战掉血：对齐官方「基础伤害随阶段递增 + 每个存活棋子伤害」。
+  // 本作每 4 回合一阶段（与前端阶段牌一致）；前 2 阶段沿用 2+存活，避免前期过痛。
+  // 官方参考：阶段2=2、阶段3=3、阶段4=5、阶段5=8，再按存活单位星级追加。
+  // 失败伤害（对齐金铲铲/云顶官方）：阶段基础伤害 + 存活敌方英雄数量（每英雄 1 点，与星级无关）
+  // 官方阶段基础值：1 阶段 0 / 2 阶段 2 / 3 阶段 5 / 4 阶段 8 / 5 阶段 10 / 6 阶段 12 / 7+ 阶段 17
+  TacticsEngine.prototype.pvpDamage = function (round, survivors) {
+    const r = Number(round) || 1;
+    const stage = Math.floor((r - 1) / 4) + 1;
+    const baseByStage = { 1: 0, 2: 2, 3: 5, 4: 8, 5: 10, 6: 12 };
+    const base = baseByStage[stage] !== undefined ? baseByStage[stage] : 17;
+    return base + (survivors || 0);
+  };
+
   TacticsEngine.prototype.statsOf = function (unit, activeTraits, augBonus) {
     const base = baseOf(unit.key);
     if (!base) return null;
@@ -541,18 +596,31 @@
     let hp = base.hp * mul, atk = base.atk * mul, armor = base.armor * mul;
     let crit = base.crit, critdmg = 1.5, sp = 1, mana = 0, asMul = 1, dr = 0;
     let drain = 0, skillCrit = 0;   // 强化符文：全能吸血 / 技能可暴击
+    let manaMaxMul = 1;             // 天选「-25% 法力消耗」
     (unit.items || []).forEach((it) => {
       const s = it.stat || {};
       if (s.atk) atk += s.atk;
       if (s.hp) hp += s.hp;
       if (s.armor) armor += s.armor;
       if (s.crit) crit += s.crit;
+      if (s.critdmg) critdmg += s.critdmg;
       if (s.sp) sp += s.sp;
       if (s.mana) mana += s.mana;
       if (s.as) asMul += s.as;
+      if (s.dr) dr += s.dr;                 // 负极斗篷/巨龙之爪：魔抗折算减伤
+      if (s.drain) drain += s.drain;        // 海克斯枪刃/汲取剑/正义之手：全能吸血
+      if (s.skillCrit) skillCrit = 1;       // 珠光护手：技能可暴击
     });
-    // 天选之人：除了 2 星，还额外多一点身板（本作自建：生命 +15%、攻击 +10%）
-    if (unit.chosen) { hp *= 1.15; atk *= 1.10; }
+    // 天选之人：除了 2 星，还获得一个「按英雄固定」的加成（对齐官方四类：生命/法强/攻击/-25% 法力消耗）
+    if (unit.chosen) {
+      const cb = CHOSEN_BONUS[unit.key];
+      if (cb) {
+        if (cb.hp) hp += cb.hp;
+        if (cb.atk) atk += cb.atk;
+        if (cb.sp) sp += cb.sp;
+        if (cb.manaMaxMul) manaMaxMul *= cb.manaMaxMul;
+      }
+    }
     // 26 系羁绊统一按 TRAITS[].eff 的数值表生效（eff 里没写的属性就不影响）
     Object.keys(t).forEach((k) => {
       if (k.charAt(0) === '_') return;
@@ -587,7 +655,7 @@
     return {
       hp: Math.round(hp), atk: Math.round(atk), armor: Math.round(armor),
       crit: Math.min(0.75, crit), critdmg: critdmg, sp: sp, mana: mana, asMul: asMul, dr: dr,
-      drain: drain, skillCrit: skillCrit,
+      drain: drain, skillCrit: skillCrit, manaMaxMul: manaMaxMul,
       name: base.name, role: base.role, skill: base.skill,
     };
   };
@@ -661,12 +729,22 @@
       this.pool[key] -= 1;
       out.push(key);
     }
-    // 天选之人：随机挑一格变成天选（2 星、额外 +1 羁绊、价格 ×3）
-    // 天选要占 3 张牌池（2 星），牌池不够就这轮不出天选。
-    const chOdds = CHOSEN_ODDS[Math.min(MAX_LEVEL, Math.max(1, player.level))] || 0;
-    if (this.rng() < chOdds) {
-      const slots = [];
-      out.forEach((k, i) => { if (k && (this.pool[k] || 0) >= 2 && (UNITS[k].traits || []).length) slots.push(i); });
+    // 天选之人（对齐官方 S4）：固定 30% 出现率；先按等级的费用分布抽取「几费天选」，
+    // 再在商店中同费用的格子里挑一格变天选（2 星、额外 +1 羁绊、价格 ×3）。牌池不足则本轮不出。
+    if (this.rng() < CHOSEN_CHANCE) {
+      const lv = Math.min(MAX_LEVEL, Math.max(1, player.level));
+      const costDist = CHOSEN_COST_ODDS[lv] || CHOSEN_COST_ODDS[1];
+      const wantCost = pickIndex(this.rng, costDist) + 1;
+      let slots = [];
+      out.forEach((k, i) => {
+        if (k && (this.pool[k] || 0) >= 2 && UNITS[k].cost === wantCost && (UNITS[k].traits || []).length) slots.push(i);
+      });
+      if (!slots.length) {
+        // 该费用没有合适棋子时退回任意可天选的格子（避免整轮空过）
+        out.forEach((k, i) => {
+          if (k && (this.pool[k] || 0) >= 2 && (UNITS[k].traits || []).length) slots.push(i);
+        });
+      }
       if (slots.length) {
         const si = slots[Math.floor(this.rng() * slots.length)];
         const k = out[si];
@@ -759,7 +837,10 @@
     const u = arr[idx];
     if (!u) return { ok: false, error: '空位' };
     const count = Math.pow(3, u.star - 1);
-    const refund = UNITS[u.key].cost * count;
+    // 官方出售返还：1 星原价；2 星 = 3 倍价 - 1；3 星 = 9 倍价 - 1
+    // 天选之人按买入价（3 倍）全额返还，不吃亏
+    let refund = UNITS[u.key].cost * count - (u.star > 1 ? 1 : 0);
+    if (u.chosen) refund = UNITS[u.key].cost * 3;
     player.gold += refund;
     arr.splice(idx, 1);
     this.pool[u.key] = Math.min(POOL_COUNT[UNITS[u.key].cost], (this.pool[u.key] || 0) + count);
@@ -768,7 +849,7 @@
   };
 
   // 上阵：slot 可传 {c,r} 坐标、0..27 一维格号，或不传（自动找空格）。
-  // 上阵人口 = 等级 + 自然之力（金铲铲 + 金铲铲）等道具给的额外人口
+  // 上阵人口 = 等级 + 金铲铲冠冕（金铲铲 + 金铲铲）等道具给的额外人口
   TacticsEngine.prototype.boardCap = function (player) {
     let cap = player.level;
     (player.board || []).forEach((u) => { (u.items || []).forEach((it) => { if (it && it.pop) cap += it.pop; }); });
@@ -904,7 +985,7 @@
           hp: s.hp, maxHp: s.hp, atk: s.atk, armor: s.armor, crit: s.crit, critdmg: s.critdmg,
           sp: s.sp, dr: s.dr, asMul: s.asMul, range: rangeOf(u.key),
           drain: s.drain || 0, skillCrit: s.skillCrit || 0,
-          mana: s.mana, manaMax: (s.skill && s.skill.mana) || 100,
+          mana: s.mana, manaMax: Math.max(10, Math.round(((s.skill && s.skill.mana) || 100) * (s.manaMaxMul || 1))),
           skill: s.skill, shield: 0, stunT: 0, alive: true, act: act,
           // 福气临门：原生 5 费的专属被动（见 FIVE_BONUS）
           five: FIVE_BONUS[u.key] || null, cost: (UNITS[u.key] || {}).cost || 0,
@@ -1227,18 +1308,36 @@
         });
       });
       tickPassive(t);
+      // 加时赛（官方机制）：常规战斗时限到了还没分出胜负，双方全部英雄提升伤害，
+      // 叠加到能打死为止——本作把 400 tick 之后的每 50 tick 记为加时阶段，
+      // 全体攻击力 +50%/阶段（真实伤害性质，不吃护甲以外的减免膨胀）。
+      if (t === 400 && A.some((u) => u.alive) && B.some((u) => u.alive)) {
+        events.push({ t: t, kind: 'overtime', overtime: 1 });
+      }
+      if (t > 400 && t % 50 === 0 && A.some((u) => u.alive) && B.some((u) => u.alive)) {
+        const stage = Math.floor((t - 400) / 50) + 1;
+        A.concat(B).forEach((u) => { if (u.alive) u.atk = Math.round(u.atk * 1.5); });
+        events.push({ t: t, kind: 'overtime', overtime: stage });
+      }
     }
     const aliveA = A.filter((u) => u.alive).length;
     const aliveB = B.filter((u) => u.alive).length;
     let winner;
+    let draw = false;
     if (aliveA !== aliveB) winner = aliveA > aliveB ? 'A' : 'B';
     else {
       const hpA = A.filter((u) => u.alive).reduce((s, u) => s + u.hp, 0);
       const hpB = B.filter((u) => u.alive).reduce((s, u) => s + u.hp, 0);
-      winner = hpA >= hpB ? 'A' : 'B';
+      if (hpA === hpB) {
+        // 官方：双方完全打平算平局，两个玩家都按失败方吃伤害，连胜一起清零
+        draw = true;
+        winner = 'A';
+      } else {
+        winner = hpA >= hpB ? 'A' : 'B';
+      }
     }
     const survivors = winner === 'A' ? aliveA : aliveB;
-    return { winner: winner, events: events, survivors: survivors, ticks: t, A: A, B: B };
+    return { winner: winner, draw: draw, events: events, survivors: survivors, ticks: t, A: A, B: B };
   };
 
   TacticsEngine.prototype.nextRound = function () {
@@ -1249,13 +1348,8 @@
         if (p.isHuman && p.alive && !p._augPicked) this.pickAugment(p, Math.floor(this.rng() * this.augOffer.length));
       });
     } else if (this.pending === 'carousel' && this.carouselPool && this.carouselPool.length) {
-      this.players.forEach((p) => {
-        if (p.isHuman && p.alive && !p._carouselPicked && this.carouselPool.length) this.pickCarousel(p, 0);
-      });
-    }
-    // 兜底后可能仍挂着一个待处理环节（例如多个真人、只自动补了一部分），强制收尾
-    if (this.pending === 'carousel' && this.carouselPool) {
-      while (this.carouselPool.length) this.pickCarousel(this.players.find((p) => p.isHuman && p.alive) || this.me, 0);
+      // 选秀没点完：按出发顺序把剩余全部分掉（真人自动拿第一个）
+      this.forceFinishCarousel();
     }
     // 清掉上一回合的临时提示（宝库/保底），前端据此判断「本回合有没有新奖励」
     this.players.forEach((p) => { p._lastLoot = null; p._lastBall = null; p._lastFortune = null; p._lastMonster = null; });
@@ -1282,7 +1376,18 @@
       const sim = this.simulate(a.board, b.board, a.aug, b.aug);
       const winner = sim.winner === 'A' ? a : b;
       const loser = sim.winner === 'A' ? b : a;
-      const dmg = 2 + sim.survivors;
+      // 官方：平局双方都算失败（都掉血、连胜都清零）
+      if (sim.draw) {
+        [a, b].forEach((p) => {
+          const dmg = this.pvpDamage(this.round, sim.survivors);
+          p.hp -= dmg;
+          p.streak = 0;
+          if (p.hp <= 0) { p.hp = 0; p.alive = false; }
+          results.push({ a: p.id, b: (p === a ? b : a).id, winner: -1, draw: true, dmg: dmg, survivors: sim.survivors, sim: sim });
+        });
+        return;
+      }
+      const dmg = this.pvpDamage(this.round, sim.survivors, sim.winner === 'A' ? sim.A : sim.B);
       loser.hp -= dmg;
       winner.streak = winner.streak >= 0 ? winner.streak + 1 : 1;
       loser.streak = loser.streak <= 0 ? loser.streak - 1 : -1;
@@ -1302,9 +1407,19 @@
         this.log.push(`🎁 ${loser.name} 首次跌破 50 血，胖胖龙送来保底大法球（+18 金 + 2 装备）`);
       }
       if (loser.hp <= 0) { loser.hp = 0; loser.alive = false; }
-      // ★ 福星：败方场上福星羁绊生效 → 积攒福气；胜方有福气 → 立刻开袋
+      // ★ 福星：败方场上福星羁绊生效 → 积攒福气；胜方有福气 → 立刻开袋（收菜）
       const lFux = this.activeTraits(loser.board).fuxing || 0;
-      if (lFux && loser.alive) loser._fortune = (loser._fortune || 0) + lFux;
+      if (lFux && loser.alive) {
+        loser._fortune = (loser._fortune || 0) + lFux;
+        // 对齐官方福星「连败收菜」：连败层数越多奖励越厚，5/7/9 连败额外掉金铲铲（福星转职核心）
+        loser._fuxingLoseStreak = (loser._fuxingLoseStreak || 0) + 1;
+        const stk = loser._fuxingLoseStreak;
+        if (stk === 5 || stk === 7 || stk === 9) {
+          this.grabItem(loser, 'spatula');
+          loser._lastFortuneSpade = stk;
+          this.log.push(`🧧 ${loser.name} 福星 ${stk} 连败，收菜奖励掉落金铲铲（福星转职材料）`);
+        }
+      }
       if (winner._fortune > 0) this.openFortune(winner);
     });
     if (pool.length === 1) {
@@ -1312,10 +1427,19 @@
       const ghost = alive.find((p) => p.id !== solo.id) || solo;
       const sim = this.simulate(solo.board, ghost.board.map((u) => Object.assign({}, u, { items: (u.items || []).slice() })), solo.aug, ghost.aug);
       if (sim.winner === 'B') {
-        const dmg = 2 + sim.survivors; solo.hp -= dmg;
+        const dmg = this.pvpDamage(this.round, sim.survivors, sim.B); solo.hp -= dmg;
         if (solo.hp <= 0) { solo.hp = 0; solo.alive = false; }
         const sf = this.activeTraits(solo.board).fuxing || 0;
-        if (sf && solo.alive) solo._fortune = (solo._fortune || 0) + sf;
+        if (sf && solo.alive) {
+          solo._fortune = (solo._fortune || 0) + sf;
+          solo._fuxingLoseStreak = (solo._fuxingLoseStreak || 0) + 1;
+          const stk = solo._fuxingLoseStreak;
+          if (stk === 5 || stk === 7 || stk === 9) {
+            this.grabItem(solo, 'spatula');
+            solo._lastFortuneSpade = stk;
+            this.log.push(`🧧 ${solo.name} 福星 ${stk} 连败，收菜奖励掉落金铲铲`);
+          }
+        }
       } else if (solo._fortune > 0) {
         this.openFortune(solo);
       }
@@ -1331,6 +1455,8 @@
       const inc = this.incomePreview(p);
       p.gold += inc.total;
       p._lastGain = inc.total;
+      // 官方：每个回合自动获得 2 点经验（对阵玩家与野怪回合都算），与购买经验叠加
+      this.grantXp(p, 2);
       // 金治百病：持有至少 50 金时回 3 血（回血与金币都对齐官方描述）
       const aug = p.aug || {};
       if (aug.hpIf50 && p.gold >= 50) p.hp = Math.min(BASE_HP, p.hp + aug.hpIf50);
@@ -1381,37 +1507,46 @@
     if (this.pending !== 'augment' || !this.augOffer) return { ok: false, error: '当前没有机遇可选' };
     if (!player) return { ok: false, error: '玩家不存在' };
     if (player._augPicked) return { ok: false, error: '你已经选过了' };
-    if (player.gold < AUGMENT_REROLL_COST) return { ok: false, error: `金币不足（需 ${AUGMENT_REROLL_COST} 金）` };
-    player.gold -= AUGMENT_REROLL_COST;
+    // 官方：每次强化选择都有 1 次免费刷新，用掉之后才花金币
+    const free = !player._augRerolled;
+    if (!free && player.gold < AUGMENT_REROLL_COST) return { ok: false, error: `金币不足（需 ${AUGMENT_REROLL_COST} 金）` };
+    if (!free) player.gold -= AUGMENT_REROLL_COST;
+    player._augRerolled = true;
     // 从没出现过的符文里重抽 3 个；不足 3 个则允许复用全部池
-    const rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0);
-    const pool = rest.length >= 3 ? rest : Object.keys(AUGMENTS);
+    const pool = this.augmentPoolForRound();
     const picked = [];
     const bag = pool.slice();
     while (picked.length < 3 && bag.length) {
       picked.push(bag.splice(Math.floor(this.rng() * bag.length), 1)[0]);
     }
     this.augOffer = picked;
-    picked.forEach((k) => this.offeredAugments.push(k));
+    picked.forEach((k) => { if (this.offeredAugments.indexOf(k) < 0) this.offeredAugments.push(k); });
     // AI 在 offerAugments 时已单独选过并保持其效果；刷新只重随人类面前的选项，
     // 不让 AI 重选，避免属性被重复叠加。
-    this.log.push(`🔄 ${player.name} 刷新了江湖机遇（-${AUGMENT_REROLL_COST} 金）`);
-    return { ok: true, offer: picked.slice(), gold: player.gold, cost: AUGMENT_REROLL_COST };
+    this.log.push(`🔄 ${player.name} 刷新了强化符文${free ? '（免费）' : `（-${AUGMENT_REROLL_COST} 金）`}`);
+    return { ok: true, offer: picked.slice(), gold: player.gold, cost: free ? 0 : AUGMENT_REROLL_COST, free: free };
+  };
+
+  // 按当前回合决定强化符文的候选池：2-1 偏银、3-2 偏金、4-2 偏棱彩（对齐官方品质递进）
+  TacticsEngine.prototype.augmentPoolForRound = function () {
+    const pref = AUGMENT_TIER_BY_ROUND[this.round] || [1, 2, 3];
+    let rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0 && pref.indexOf(AUGMENTS[k].tier) >= 0);
+    if (rest.length < 3) rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0);
+    return rest.length >= 3 ? rest : Object.keys(AUGMENTS);
   };
 
   TacticsEngine.prototype.offerAugments = function () {
-    const rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0);
-    const pool = rest.length >= 3 ? rest : Object.keys(AUGMENTS);
+    const pool = this.augmentPoolForRound();
     const picked = [];
     const bag = pool.slice();
     while (picked.length < 3 && bag.length) {
       picked.push(bag.splice(Math.floor(this.rng() * bag.length), 1)[0]);
     }
     this.augOffer = picked;
-    picked.forEach((k) => this.offeredAugments.push(k));
+    picked.forEach((k) => { if (this.offeredAugments.indexOf(k) < 0) this.offeredAugments.push(k); });
     this.pending = 'augment';
     // 联机时可能有多个人类座位：每个真人各选一次，全部选完才收起弹层
-    this.players.forEach((p) => { p._augPicked = false; });
+    this.players.forEach((p) => { p._augPicked = false; p._augRerolled = false; });
     // AI 立即选（人类等前端点选）
     this.players.forEach((p) => {
       if (!p.alive || p.isHuman) return;
@@ -1476,8 +1611,8 @@
   };
 
   // ==================== 选秀（共享转盘） ====================
-  // 一份公共池，共 8 个（棋子 + 各带 1 件装备）。人类先挑，剩余按血量从低到高分给 AI
-  // （原版是血量最低者先挑；单机人类与 AI 同池，简化为人类先挑，已在此注明）。
+  // 官方规则：血量越低越先出发，每人各挑 1 个（棋子 + 1 件装备）。
+  // 本作按当前生命升序排定出发顺序，轮到 AI 自动挑，轮到真人时弹层等待点选。
   TacticsEngine.prototype.openCarousel = function () {
     const costPool = [2, 2, 3, 3, 4, 4, 3, 2];
     const itemKeys = Object.keys(ITEMS);
@@ -1495,7 +1630,59 @@
     this.carouselPool = pool;
     this.pending = 'carousel';
     this.players.forEach((p) => { p._carouselPicked = false; });
+    // 官方：血量最低者优先出发（升序）
+    this.carouselOrder = this.players.filter((p) => p.alive).slice().sort((a, b) => a.hp - b.hp);
+    this.advanceCarousel();
     return { ok: true, pool: pool.slice() };
+  };
+
+  // 取走一个池中棋子（内部方法，不校验轮次）
+  TacticsEngine.prototype._carouselTake = function (player, idx) {
+    const slot = this.carouselPool[idx];
+    if (!slot) return null;
+    this.carouselPool.splice(idx, 1);
+    player._carouselPicked = true;
+    const item = { key: slot.itemKey, name: ITEMS[slot.itemKey].name, icon: ITEMS[slot.itemKey].icon, stat: Object.assign({}, ITEMS[slot.itemKey].stat) };
+    const got = this.addUnit(player, slot.key, [item]);
+    return { unit: UNITS[slot.key].name, item: item.name, got: got };
+  };
+
+  // AI 选秀：优先拿高费棋子，金铲铲额外加权
+  TacticsEngine.prototype.aiCarouselPick = function () {
+    let best = 0, bestScore = -1;
+    (this.carouselPool || []).forEach((slot, i) => {
+      const sc = UNITS[slot.key].cost * 10 + (slot.itemKey === 'spatula' ? 18 : 0) + this.rng() * 3;
+      if (sc > bestScore) { bestScore = sc; best = i; }
+    });
+    return best;
+  };
+
+  // 推进选秀：依次让队首 AI 自动挑选，直到轮到真人或全部选完
+  TacticsEngine.prototype.advanceCarousel = function () {
+    while (this.carouselPool && this.carouselPool.length && this.carouselOrder && this.carouselOrder.length) {
+      const p = this.carouselOrder[0];
+      if (!p || !p.alive) { this.carouselOrder.shift(); continue; }
+      if (p.isHuman) return;            // 等真人点选
+      this.carouselOrder.shift();
+      this._carouselTake(p, this.aiCarouselPick());
+    }
+    if (!this.carouselPool || !this.carouselPool.length || !this.carouselOrder || !this.carouselOrder.length) {
+      this.carouselPool = null;
+      this.carouselOrder = null;
+      this.pending = null;
+    }
+  };
+
+  // 兜底：回合要往下走了，剩下的按出发顺序全部分掉（真人自动拿第一个）
+  TacticsEngine.prototype.forceFinishCarousel = function () {
+    while (this.carouselPool && this.carouselPool.length && this.carouselOrder && this.carouselOrder.length) {
+      const p = this.carouselOrder.shift();
+      if (!p || !p.alive || p._carouselPicked) continue;
+      this._carouselTake(p, 0);
+    }
+    this.carouselPool = null;
+    this.carouselOrder = null;
+    this.pending = null;
   };
 
   TacticsEngine.prototype.pickCarousel = function (playerOrIdx, maybeIdx) {
@@ -1507,31 +1694,15 @@
     if (player._carouselPicked) return { ok: false, error: '你已经挑过了' };
     const slot = this.carouselPool[idx];
     if (!slot) return { ok: false, error: '该位置已空' };
-    this.carouselPool.splice(idx, 1);
-    player._carouselPicked = true;
-    const item = { key: slot.itemKey, name: ITEMS[slot.itemKey].name, icon: ITEMS[slot.itemKey].icon, stat: Object.assign({}, ITEMS[slot.itemKey].stat) };
-    const got = this.addUnit(player, slot.key, [item]);
-    // 只有所有存活的人都挑完，才把剩余分给 AI 并把弹层收起来
-    const humans = this.players.filter((p) => p.isHuman && p.alive);
-    if (!humans.every((p) => p._carouselPicked)) {
-      return { ok: true, unit: UNITS[slot.key].name, item: item.name, others: [], waiting: true, refund: !!got.refund };
+    const r = this._carouselTake(player, idx);
+    // 从出发队列里移除该玩家
+    if (this.carouselOrder) {
+      const oi = this.carouselOrder.indexOf(player);
+      if (oi >= 0) this.carouselOrder.splice(oi, 1);
     }
-    const others = [];
-    const ais = this.players.filter((p) => !p.isHuman && p.alive).sort((a, b) => a.hp - b.hp);
-    while (this.carouselPool.length) {
-      const s2 = this.carouselPool.shift();
-      const ai = ais.find((p) => !p._carouselDone) || ais[0];
-      if (ai) {
-        ai._carouselDone = true;
-        const it2 = { key: s2.itemKey, name: ITEMS[s2.itemKey].name, icon: ITEMS[s2.itemKey].icon, stat: Object.assign({}, ITEMS[s2.itemKey].stat) };
-        this.addUnit(ai, s2.key, [it2]);
-        others.push({ name: ai.name, unit: UNITS[s2.key].name });
-      }
-    }
-    ais.forEach((p) => { p._carouselDone = false; });
-    this.carouselPool = null;
-    this.pending = null;
-    return { ok: true, unit: UNITS[slot.key].name, item: item.name, others: others, refund: !!got.refund };
+    // 继续推进（后续 AI 自动挑，直到轮到下一位真人）
+    this.advanceCarousel();
+    return { ok: true, unit: r.unit, item: r.item, others: [], waiting: this.pending === 'carousel', refund: !!(r.got && r.got.refund) };
   };
 
   TacticsEngine.prototype.aiTurn = function (p) {
@@ -1626,8 +1797,8 @@
   // 野怪回合结算：赢→金币+装备；输→掉血（不影响连胜/连败）
   TacticsEngine.prototype.resolveMonsters = function (results) {
     const mb = this.monsterBoard(this.round);
-    const goldBase = this.round <= 3 ? 2 : (this.round <= 11 ? 3 : 4);
-    const itemN = this.round <= 3 ? 2 : 1;
+    const goldBase = this.round <= 4 ? 2 : (this.round <= 11 ? 3 : 4);
+    const itemN = this.round <= 4 ? 2 : 1;
     this.players.filter((p) => p.alive).forEach((p) => {
       const foe = mb.map((u) => Object.assign({}, u, { items: [] }));
       const sim = this.simulate(p.board, foe, p.aug, null);
@@ -1668,8 +1839,9 @@
   TacticsEngine.prototype.monsterBoard = function (round) {
     const r = Number(round) || 1;
     let conf;
-    if (r <= 3) {
-      conf = [['m_jinzhan'], ['m_jinzhan', 'm_yuancheng'], ['m_jinzhan', 'm_yuancheng', 'm_paoche']][r - 1];
+    if (r <= 4) {
+      const idx = Math.max(0, Math.min(2, r - 2));   // 1-2/1-3/1-4 → 近战 / +远程 / +炮车
+      conf = [['m_jinzhan'], ['m_jinzhan', 'm_yuancheng'], ['m_jinzhan', 'm_yuancheng', 'm_paoche']][idx];
     } else if (r <= 7) conf = ['m_shijiachong', 'm_shijiachong'];
     else if (r <= 11) conf = ['m_anyelang', 'm_anyelang', 'm_anyelang'];
     else if (r <= 15) conf = ['m_fengzuiniao', 'm_fengzuiniao', 'm_fengzuiniao'];
@@ -1686,6 +1858,8 @@
     const aug = player.aug || {};
     const base = 5;
     // 对冲基金：利息无上限（用极大上限表达，官方是「没有上限」）
+    // 官方收入规则：基础 5 金 + 利息（每 10 金 1 利息，上限 5）+ 连胜/连败奖励
+    //   连胜/连败：2~3 连 +1 金、4 连 +2 金、5 连及以上 +3 金
     const interestCap = aug.interestNoCap ? 999 : 5 + (aug.interest || 0);
     const interest = Math.min(interestCap, Math.floor(player.gold / 10));
     const st = Math.abs(player.streak || 0);
@@ -1717,12 +1891,14 @@
     }
     player._fortune = 0;
     player._lastFortune = { gold: gold, items: items, lv: lv };
+    // 收菜后连败清零（对齐官方：胜利开袋即重置福星连败层数）
+    player._fuxingLoseStreak = 0;
     this.log.push(`🧧 ${player.name} 福星开袋：${lv} 层福气 → +${gold} 金${items ? ' + ' + items + ' 件装备' : ''}`);
     return player._lastFortune;
   };
 
   return {
-    TacticsEngine, UNITS, TRAITS, ITEMS, CRAFT, SHOP_ODDS, CHOSEN_ODDS, FIVE_BONUS, XP_TABLE, STAR_MUL,
+    TacticsEngine, UNITS, TRAITS, ITEMS, CRAFT, SHOP_ODDS, CHOSEN_CHANCE, CHOSEN_COST_ODDS, CHOSEN_BONUS, FIVE_BONUS, XP_TABLE, STAR_MUL,
     POOL_COUNT, BASE_HP, MAX_ITEMS_PER_UNIT,
     AUGMENTS, AUGMENT_ROUNDS, CAROUSEL_ROUNDS, AUGMENT_REROLL_COST,
     ARTIFACTS, ARTIFACT_FOR, LOOT_ROUNDS, MONSTERS, MONSTER_ROUNDS,

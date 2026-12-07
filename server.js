@@ -1278,13 +1278,43 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const ext = path.extname(filePath).toLowerCase();
-    // 静态资源禁用强缓存：浏览器每次回源校验，避免发布新模型/立绘后老玩家仍拿到旧文件。
-    res.writeHead(200, {
+    // 静态资源用「协商缓存」而不是全禁缓存（2026-12-07 修「进牌桌没有画面」）：
+    //   旧实现 no-store 让浏览器每次刷新/进桌都重下全部 JS(约1MB)+模型(数MB)，
+    //   弱网或服务器波动时 scene3d.js/table3d.js 迟迟不到位 → 进桌时 Table3D 还是 undefined
+    //   → 3D 初始化被跳过 → 整块牌桌空白。
+    //   现在改为 ETag + Last-Modified 协商：未变更返回 304（几十字节、秒开），
+    //   文件一旦重新发布（mtime/size 变化）ETag 立刻失效，仍然「发布即生效」。
+    const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+    const etag = stat ? `W/"${stat.size.toString(16)}-${Math.round(stat.mtimeMs).toString(16)}"` : null;
+    const lastMod = stat ? stat.mtime.toUTCString() : null;
+    const inm = req.headers['if-none-match'];
+    const ims = req.headers['if-modified-since'];
+    const notModified = (etag && inm && inm === etag) ||
+      (!inm && ims && lastMod && ims === lastMod);
+    // HTML 仍然全禁缓存：保证玩家刷新即拿到最新页面（页面体积小，代价可忽略）
+    if (ext === '.html') {
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+        'Expires': '0',
+      });
+      res.end(data);
+      return;
+    }
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Cache-Control': 'no-cache, no-store, must-revalidate',
-      'Pragma': 'no-cache',
-      'Expires': '0'
-    });
+      // max-age=0 + must-revalidate：每次都用缓存副本做校验，未变更只回 304
+      'Cache-Control': 'public, max-age=0, must-revalidate',
+    };
+    if (etag) headers['ETag'] = etag;
+    if (lastMod) headers['Last-Modified'] = lastMod;
+    if (notModified) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    res.writeHead(200, headers);
     res.end(data);
   });
 });

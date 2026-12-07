@@ -4873,7 +4873,17 @@
   function init() {
     canvas = document.getElementById('scene3d');
     labelsRoot = document.getElementById('seatLabels');
-    if (!T || !CP || !canvas || !canWebGL()) return false;
+    // ★ 前置条件不满足时不再静默 return false（2026-12-07）：调用方会把「被跳过」当成
+    //   「初始化完成」，结果是牌桌永远空白且毫无线索。这里明确打出缺的是哪一项。
+    if (!T || !CP || !canvas || !canWebGL()) {
+      const miss = [];
+      if (!T) miss.push('THREE');
+      if (!CP) miss.push('CharacterProvider');
+      if (!canvas) miss.push('#scene3d');
+      if (!canWebGL()) miss.push('WebGL');
+      console.error('[3D] 初始化前置条件缺失: ' + miss.join(', '));
+      return false;
+    }
     try {
       _mobileDevice = detectMobile();
       // ★ 手机端关 MSAA（antialias）：MSAA 4x 会让渲染缓冲的显存 ×4，是手机 OOM

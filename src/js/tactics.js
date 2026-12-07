@@ -693,7 +693,7 @@
         $('tqAug').dataset.sig = '';   // 强制重绘新选项
         showAugment();
         renderAll();
-        msg(`已刷新强化符文（-${(r.cost || AUGMENT_REROLL_COST)} 金）`);
+        msg(r.free ? '已免费刷新强化符文（本次选择仅一次免费）' : `已刷新强化符文（-${r.cost || AUGMENT_REROLL_COST} 金）`);
       } finally { busy = false; }
     });
     $('tqRefresh').addEventListener('click', async () => {
@@ -906,15 +906,16 @@
         <div class="tq-aug-cardpick">选择</div>
       </div>`;
     }).join('');
-    // 刷新按钮：金币不足时禁用并提示
+    // 刷新按钮：首次免费，之后 2 金；金币不足时禁用并提示
     const rr = $('tqAugReroll');
     if (rr) {
       const cost = (typeof AUGMENT_REROLL_COST !== 'undefined') ? AUGMENT_REROLL_COST : 2;
       const gold = eng.me ? (eng.me.gold || 0) : 0;
-      rr.disabled = gold < cost;
-      rr.title = gold < cost ? `金币不足（需 ${cost} 金）` : `花 ${cost} 金重随这三个符文`;
+      const free = !!(eng.me && !eng.me._augRerolled);
+      rr.disabled = !free && gold < cost;
+      rr.title = free ? '本次强化可免费刷新一次' : (gold < cost ? `金币不足（需 ${cost} 金）` : `花 ${cost} 金重随这三个符文`);
       const costEl = $('tqAugRerollCost');
-      if (costEl) costEl.textContent = cost + ' 金';
+      if (costEl) costEl.textContent = free ? '免费' : (cost + ' 金');
     }
     $('tqAug').classList.remove('hidden');
   }
@@ -923,8 +924,13 @@
     if (!pending) {
       // 没有待办了就收层：联机时「别人挑完」是从 pending 变 null 通知的，
       // 只处理非空值会导致自己那个「已选好，等待」的层永远挂在屏幕上。
-      $('tqDraft').classList.add('hidden');
-      $('tqAug').classList.add('hidden');
+      const d = $('tqDraft'); const a = $('tqAug');
+      const wasOpen = (d && !d.classList.contains('hidden')) || (a && !a.classList.contains('hidden'));
+      if (d) d.classList.add('hidden');
+      if (a) a.classList.add('hidden');
+      // 收层时必须重绘顶栏：开战按钮的 disabled 是跟着 pending 走的，
+      // 不重绘就会出现「选完了但按钮还是灰的、点不动」的死锁
+      if (wasOpen) renderTop();
       return;
     }
     try {
@@ -972,7 +978,9 @@
     }
     if (!eng.started) { showLobby(); renderTop(); return; }
     $('tqLobby').classList.add('hidden');
-    if (busy) { renderShop(); return; }   // 战斗演出中不重绘整页，但「已准备」按钮要更新
+    // 战斗演出中不重绘整页（会打断动画），但顶栏按钮和选秀/机遇弹层必须照常更新：
+    // 只刷商店的话，对方还在演出时我这边就收不到本回合的弹层，会一直卡在「开战灰按钮」。
+    if (busy) { renderShop(); renderTop(); handlePending(eng.pending); return; }
     if (!(info && info.changed)) {
       // 状态没变：只兜底检查一次待办（showX 内部有去重，不会重复重绘）
       handlePending(eng.pending);

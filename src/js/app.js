@@ -75,10 +75,48 @@
   //   表现就是「一直重复加载」，连登录都进不去。
   //   现在改成「第一次真正进牌桌时才建场景」，登录页只剩 JS/CSS/小图（约 5MB）。
   let t3dInited = false;
+  let t3dTries = 0;
+  // ★ 重试而不是「一次失败永久放弃」（2026-12-07 修「进牌桌没有画面」）：
+  //   旧实现在调用前就把 t3dInited 置 true，而静态资源慢/脚本未就绪时
+  //   window.Table3D 可能还是 undefined → init 被静默跳过 → 之后永不重试 → 整块牌桌空白，
+  //   玩家只看到背景色，且控制台没有任何报错。现在改为：只有真正初始化成功才锁定，
+  //   未就绪就按递增间隔重试（最多 20 次 ≈ 6 秒），失败时打印明确原因。
   function ensureTable3D() {
     if (t3dInited) return;
-    t3dInited = true;
-    try { if (window.Table3D && window.Table3D.init) window.Table3D.init(); } catch (e) { /* 无 WebGL 时不影响进桌 */ }
+    if (!window.Table3D || !window.Table3D.init) {
+      if (t3dTries < 20) {
+        t3dTries++;
+        setTimeout(ensureTable3D, t3dTries <= 5 ? 150 : 400);
+      } else {
+        console.error('[3D] 多次重试后 table3d.js 仍未就绪：牌桌将退化为纯 UI 展示。请检查静态资源加载。');
+      }
+      return;
+    }
+    let ok = false;
+    try {
+      ok = window.Table3D.init() !== false;
+    } catch (e) {
+      console.error('[3D] 初始化抛异常:', e);
+      ok = false;
+    }
+    if (ok) {
+      t3dInited = true;
+      t3dTries = 0;
+      // 3D 就绪后让宠物按当前牌局状态重新对一次，避免「先召唤、后进桌」时宠物不落地
+      try {
+        if (window.Pets3D && window.Pets3D.sync && window.__lastTableState) {
+          window.Pets3D.sync(window.__lastTableState);
+        }
+      } catch (e) { /* 宠物同步失败不影响牌桌 */ }
+      return;
+    }
+    // 失败：不锁定，稍后再试（WebGL 上下文/脚本可能尚未就绪）
+    if (t3dTries < 20) {
+      t3dTries++;
+      setTimeout(ensureTable3D, 400);
+    } else {
+      console.error('[3D] 初始化持续失败，已停止重试。原因见上一条日志（window.__initErr 有堆栈）。');
+    }
   }
 
   // 统一切换整屏界面，避免局部 show/hide 互相打架

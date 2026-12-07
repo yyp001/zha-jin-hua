@@ -348,7 +348,7 @@ function roomAction(code, token, action) {
     case 'rerollAugment': {
       if (e.pending !== 'augment') return { ok: false, error: '当前没有机遇' };
       const r = e.rerollAugment(p);
-      return Object.assign({ ok: r.ok, error: r.error }, { offer: r.offer, gold: r.gold, cost: r.cost });
+      return Object.assign({ ok: r.ok, error: r.error }, { offer: r.offer, gold: r.gold, cost: r.cost, free: r.free });
     }
     default:
       return { ok: false, error: '未知操作' };

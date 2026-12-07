@@ -136,7 +136,7 @@
       ok: !!r.ok, error: r.error, augment: r.augment,
     }));
     eng.rerollAugment = (p) => act({ type: 'rerollAugment' }).then((r) => ({
-      ok: !!r.ok, error: r.error, offer: r.offer, gold: r.gold, cost: r.cost,
+      ok: !!r.ok, error: r.error, offer: r.offer, gold: r.gold, cost: r.cost, free: r.free,
     }));
 
     // 开战：先「准备」，等全员就绪后服务端结算；再等自己的战报回来

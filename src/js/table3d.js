@@ -141,6 +141,9 @@
     // 宠物（2026-12-06）：只渲染玩家真的带了的那只，放在他自己座位前。
     // 每帧调用是安全的——Pets3D.sync 内部按 pid+key 做差量，不重建已存在的宠物。
     if (window.Pets3D && window.Pets3D.sync) window.Pets3D.sync(state);
+    // 记下最近一帧牌局状态：3D 若因脚本加载慢而延迟初始化，重试成功后用它补一次宠物同步，
+    // 否则「先召唤宠物、后进桌」的场景里宠物会一直不落地。
+    window.__lastTableState = state;
 
     if (S()) S().render(state, myId);
   }
@@ -168,7 +171,9 @@
   }
 
   window.Table3D = {
-    init: function () { if (S()) S().init(); },
+    // 返回布尔：调用方（app.js 的 ensureTable3D）据此决定「可以锁定已初始化」还是「稍后重试」。
+    // 旧实现不返回任何值，导致调用方无法区分「成功」与「被跳过」，一旦跳过就永久不再尝试。
+    init: function () { if (!S()) return false; try { return S().init() !== false; } catch (e) { console.error('[3D] Table3D.init 异常:', e); return false; } },
     render: render,
     // 底部占位变化（表情面板开合 / 我的信息条高度变化）时重排画中画
     resizePip: function () { if (S() && S().resizePip) S().resizePip(); },
