@@ -483,6 +483,9 @@
     if (!D3 || !D3.isEnabled()) return;
     const specs = [];
     // 备战席 + 我方上场 + 对手上场：都带 data-key
+    // 没开 WebGL 时不打 tq-is3d：否则立绘被隐去、又没有 3D 顶上，会变成空白格
+    const has3d = !!(D3.isEnabled && D3.isEnabled());
+    if (!has3d) return;
     ['tqBench', 'tqBoardGrid', 'tqFoeGrid'].forEach((id) => {
       const box = document.getElementById(id);
       if (!box) return;
@@ -1009,24 +1012,54 @@
     floatSeq += 1;
     span.style.marginLeft = ((floatSeq % 3) - 1) * 9 + 'px';
     el.appendChild(span);
-    setTimeout(() => { if (span.parentNode) span.parentNode.removeChild(span); }, 720);
+    // 暴击数字用更慢的弹出动画，存活时间跟动画对齐
+    const life = cls && cls.indexOf('tq-dmg-crit') >= 0 ? 520 : 720;
+    setTimeout(() => { if (span.parentNode) span.parentNode.removeChild(span); }, life);
+  }
+
+  // 战斗层是否启用 3D 小人：有 WebGL 就用 3D 打架，没有就回退到立绘卡（优雅降级）
+  function battle3dOn() {
+    const D3 = window.Tactics3D;
+    if (!D3 || !D3.THREE) return false;
+    try { if (D3.enable && !D3.isEnabled()) D3.enable(); } catch (e) { return false; }
+    return !!(D3.isEnabled && D3.isEnabled());
   }
 
   function battleUnitHtml(u, side, style) {
     // 野怪在战斗层也显示名字：玩家得知道自己在打什么
     const isMon = !UNITS[u.key];
-    const def = UNITS[u.key] || (E.MONSTERS && E.MONSTERS[u.key]) || { name: u.key };
+    const def = UNITS[u.key] || (E.MONSTERS && E.MONSTERS[u.key]) || { name: u.name || u.key };
     const star = Math.max(1, Math.min(3, u.star || 1));
-    // 棋子卡不只给立绘：底部叠英雄名 + 羁绊图标与名称，战斗时也能认出是谁、凑的什么
     const traits = isMon ? '' : (def.traits || []);
     const badges = traits.length ? traitBadges(traits, { max: 2 }) : '';
-    return `<div class="tq-bu${isMon ? ' is-monster' : ''}" data-bu="${side}-${u.idx}" style="${style || ''}">
+    const on3d = battle3dOn();
+    // 3D 模式下立绘层透明，但 DOM 仍保留（3D 靠它定位、点击、读血量），
+    // 名字与羁绊角标继续显示在血条旁边，不影响辨识。
+    // 3D 模式下容器要可溢出：尸体倒地时人物会伸出格子，不能裁掉。
+    const wrapStyle = (style || '') + (on3d ? ';overflow:visible' : '');
+    return `<div class="tq-bu${isMon ? ' is-monster' : ''}${on3d ? ' is-3d' : ''}" data-bu="${side}-${u.idx}"
+      data-key="${u.key}" data-star="${star}"${u.chosen ? ' data-chosen="1"' : ''} style="${wrapStyle}">
       <span class="tq-bu-stars">${'★'.repeat(star)}</span>
       <div class="tq-bu-av">${artHtml(u.key, def.name)}
         <span class="tq-bu-info"><b class="tq-bu-name">${def.name}</b>${badges ? `<span class="tq-bu-trs">${badges}</span>` : ''}</span>
       </div>
-      <span class="tq-hpb"><i style="width:100%"></i></span>
+      <span class="tq-hpb"><i style="width:100%"></i><em class="tq-hpb-lag" style="width:100%"></em></span>
     </div>`;
+  }
+
+  // 把战斗层所有单位同步给 3D 层（进入战斗 / 单位移动 / 死亡后调用）
+  function syncBattle3d(sim) {
+    const D3 = window.Tactics3D;
+    if (!D3 || !battle3dOn()) return false;
+    const specs = [];
+    ['A', 'B'].forEach((side) => {
+      (sim[side] || []).forEach((u) => {
+        const el = document.querySelector(`[data-bu="${side}-${u.idx}"]`);
+        if (el) specs.push({ el, key: u.key, star: u.star, chosen: !!u.chosen });
+      });
+    });
+    D3.sync(specs, { battle: true });
+    return true;
   }
 
   function sharedStyle(c, r, side) {
@@ -1067,6 +1100,54 @@
     el.classList.add('is-on');
   }
 
+  // ==================== 战斗打击感 ====================
+  // 伤害数字分色：普攻白、暴击金（大字+外发光）、技能紫、真伤红、治疗绿
+  const DMG_CLS = { atk: 'tq-dmg-hit', crit: 'tq-dmg-crit', skill: 'tq-dmg-skill', heal: 'tq-dmg-heal' };
+
+  function dmgFloat(el, ev) {
+    if (!el) return;
+    const n = Math.round(ev.dmg || 0);
+    if (!n) return;
+    const isHeal = ev.kind === 'heal';
+    const cls = isHeal ? DMG_CLS.heal : (ev.crit ? DMG_CLS.crit : (ev.kind === 'skill' || ev.kind === 'stun' ? DMG_CLS.skill : DMG_CLS.atk));
+    spawnFloat(el, (isHeal ? '+' : '-') + n, cls);
+  }
+
+  // 把一条战斗事件翻译成「动作 + 特效 + 音效」
+  function playHitFx(ev) {
+    const D3 = window.Tactics3D;
+    if (!D3 || !D3.isEnabled || !D3.isEnabled()) return;
+    const foeSide = ev.a === 'A' ? 'B' : 'A';
+    const attacker = `[data-bu="${ev.a}-${ev.from}"]`;
+    const target = `[data-bu="${foeSide}-${ev.to}"]`;
+    const keyFrom = `${ev.a}-${ev.from}`;
+    const dir = D3.dirBetween(attacker, target);
+    if (ev.kind === 'atk') {
+      D3.playLunge(keyFrom, dir);
+      D3.slashAt(attacker, target, ev.crit ? '#ffd45e' : '#e8f4ff', !!ev.crit);
+      D3.sparksAt(target, ev.crit ? '#ffcf4d' : '#dff0ff', ev.crit ? 9 : 4, ev.crit ? 1.4 : 0.9);
+      D3.playHit(`${foeSide}-${ev.to}`, -dir);
+      if (ev.crit) D3.shake(0.12, 0.22);
+    } else if (ev.kind === 'skill' || ev.kind === 'stun') {
+      D3.playLunge(keyFrom, dir);
+      D3.slashAt(attacker, target, '#c9a3ff', true);
+      D3.shockAt(target, '#b98bff', 0.9);
+      D3.sparksAt(target, '#d9b8ff', 7, 1.2);
+      D3.playHit(`${foeSide}-${ev.to}`, -dir);
+      D3.shake(0.07, 0.2);
+    } else if (ev.kind === 'heal') {
+      D3.healAt(`[data-bu="${ev.a}-${ev.to}"]`, '#7df7a8');
+    } else if (ev.kind === 'shield') {
+      D3.healAt(`[data-bu="${ev.a}-${ev.to}"]`, '#7fd6ff');
+    } else if (ev.kind === 'summon') {
+      // 加里奥落地：大范围冲击波 + 强震屏
+      D3.shockAt(`[data-bu="${ev.a}-${ev.from}"]`, '#ff8a5c', 2.6);
+      D3.shake(0.20, 0.45);
+    } else if (ev.kind === 'overtime') {
+      D3.shake(0.05, 0.3);
+    }
+  }
+
   async function animateBattle(sim, foeName, roundNo) {
     const box = $('tqBattle');
     const showRound = Number(roundNo) || eng.round;
@@ -1105,11 +1186,17 @@
     $('tqRowB').innerHTML = sim.B.map((u) => place(u, 'B')).join('');
     $('tqRowA').innerHTML = sim.A.map((u) => place(u, 'A')).join('');
     $('tqBattleMsg').textContent = '';
+    // 3D 上场：DOM 层继续负责定位/血条/点击，立绘隐去，小人由 WebGL 画
+    syncBattle3d(sim);
+    const D3 = window.Tactics3D;
+    if (D3 && D3.showBuddy) D3.showBuddy();
     if ($('tqSkillFlash')) $('tqSkillFlash').classList.remove('is-on');
     // 羁绊激活横幅：双方各亮 1.6s，随后淡出，不挡后续战斗
     showTraitBanner('tqTraitBannerA', sim.A, false);
     showTraitBanner('tqTraitBannerB', sim.B, true);
     battleSkip = false;
+    const use3d = battle3dOn();
+    box.classList.toggle('is-3d-on', use3d);
     box.classList.remove('hidden');
     box.classList.remove('is-replay');
     void box.offsetWidth;          // 强制重排，让入场动画每次都能重播
@@ -1131,13 +1218,19 @@
       const evs = [];
       for (let k = t; k < t + step; k++) if (byTick[k]) evs.push(...byTick[k]);
       // 走位：六边形格子上平滑移动（CSS transition 负责动画）
-      evs.filter((e) => e.kind === 'move').forEach((e) => {
+      let moved = false;
+      evs.filter((e) => e.kind === 'move' || e.kind === 'jump').forEach((e) => {
         const el = document.querySelector(`[data-bu="${e.a}-${e.from}"]`);
         if (!el) return;
         const p = sharedPos(e.c, e.r, e.a);
         el.style.left = p.left;
         el.style.top = p.top;
+        moved = true;
       });
+      // 3D 小人跟着 DOM 走：位置一变就重新绑定一次（成本很低，只在移动帧发生）
+      if (moved && window.Tactics3D && window.Tactics3D.isEnabled && window.Tactics3D.isEnabled()) {
+        syncBattle3d(sim);
+      }
       evs.forEach((e) => {
         if (e.kind === 'move') return;
         const tgt = units[e.a === 'A' ? 'B-' + e.to : 'A-' + e.to];
@@ -1156,9 +1249,14 @@
         const el = document.querySelector(`[data-bu="${key}"]`);
         if (!el) return;
         const bar = el.querySelector('.tq-hpb i');
+        const lag = el.querySelector('.tq-hpb-lag');
         const fake = Math.max(0, Math.round(100 * (Math.max(0, orig.hp * (1 - ratio)) / orig.maxHp)));
         if (bar) bar.style.width = fake + '%';
-        if (fake <= 0) el.classList.add('is-dead');
+        if (lag) lag.style.width = fake + '%';   // CSS transition 让它慢半拍回落
+        if (fake <= 0 && !el.classList.contains('is-dead')) {
+          el.classList.add('is-dead');
+          if (window.Tactics3D && window.Tactics3D.playDeath) window.Tactics3D.playDeath(key);
+        }
         void cur;
       });
       // 技能/治疗/护盾类事件在顶部提示（普通攻击靠血条与受击闪白表达）
@@ -1177,9 +1275,15 @@
         const foeSide = e.a === 'A' ? 'B' : 'A';
         const tgtEl = document.querySelector(`[data-bu="${foeSide}-${e.to}"]`);
         if (!tgtEl) return;
-        tgtEl.classList.add('is-hit');
-        setTimeout(() => tgtEl.classList.remove('is-hit'), 260);
-        if (e.dmg > 0) spawnFloat(tgtEl, '-' + Math.round(e.dmg), 'tq-dmg-foe');
+        tgtEl.classList.add(e.crit ? 'is-hit is-crit' : 'is-hit');
+        setTimeout(() => tgtEl.classList.remove('is-hit', 'is-crit'), e.crit ? 340 : 260);
+        dmgFloat(tgtEl, e);
+        playHitFx(e);
+        // 小小英雄跟着战况反应：我方打出暴击就欢呼，我方挨打就缩一下
+        if (D3 && D3.buddyPose) {
+          if (e.a === 'A' && e.crit) D3.buddyPose('cheer');
+          else if (e.a === 'B') D3.buddyPose('hit');
+        }
       });
       // 技能演出：施法者亮一下 + 技能名飘字；治疗/护盾/增益是给自己一侧的
       evs.filter((e) => e.kind && e.kind !== 'atk').slice(0, 2).forEach((e) => {
@@ -1187,6 +1291,8 @@
         if (!casterEl) return;
         casterEl.classList.add('is-cast');
         setTimeout(() => casterEl.classList.remove('is-cast'), 520);
+        // 我放技能时小小英雄挥一下手臂
+        if (e.a === 'A' && D3 && D3.buddyPose) D3.buddyPose('cast');
         const isBuff = e.kind === 'heal' || e.kind === 'shield' || e.kind === 'buff';
         // 治疗/护盾/增益：飘在「被作用的那张卡」上（自己或队友），施法者身上只显示技能名
         if (isBuff) {
@@ -1215,13 +1321,26 @@
       if (!u.alive) el.classList.add('is-dead');
     });
     finalize(sim.A, 'A'); finalize(sim.B, 'B');
-    await sleep(battleSkip ? 0 : 220);
     const win = sim.winner === 'A';
+    // 小小英雄跟着战况变表情：赢就跳、输就蔫（D3 在本函数开头已声明，不再重复声明）
+    if (D3 && D3.setBuddy) D3.setBuddy(sim.draw ? 'lose' : (win ? 'win' : 'lose'));
+    // 胜利定格：场上剩余的棋子同时亮一圈金环；失败则压暗
+    if (!battleSkip) {
+      document.querySelectorAll('#tqRowA .tq-bu:not(.is-dead)').forEach((el) => {
+        el.classList.add(win ? 'is-victory' : 'is-defeat');
+      });
+      box.classList.add(win ? 'is-win' : 'is-lose');
+    }
+    await sleep(battleSkip ? 0 : 220);
     $('tqBattleMsg').textContent = win
       ? `胜利！存活 ${sim.survivors} 个棋子`
       : `失败 · 对方存活 ${sim.survivors} 个`;
     await sleep(battleSkip ? 420 : 900);
+    box.classList.remove('is-win', 'is-lose');
     box.classList.add('hidden');
+    if (D3 && D3.hideBuddy) D3.hideBuddy();
+    if (D3 && D3.clearFx) D3.clearFx();
+    if (D3 && D3.resetMotions) D3.resetMotions();
     return win;
   }
 

@@ -1364,6 +1364,8 @@ body {
 
 /* ---------- 战斗演出 ---------- */
 .tq-battle { background: radial-gradient(90% 90% at 50% 45%, rgba(5, 18, 30, .82), rgba(1, 4, 8, .94)); }
+/* 3D 战斗层要把 z-index 压到 WebGL canvas(60) 之下，否则小人被盖住 */
+.tq-battle.is-3d-on { z-index: 55 !important; }
 .tq-battle-box {
   background: linear-gradient(175deg, #14374f 0%, #0a1f31 55%, #061420 100%);
   border: 1px solid rgba(232, 200, 132, .45);
@@ -2300,3 +2302,171 @@ body {
   .tq-tb-chip .tq-ic-img { width: 10px; height: 10px; flex-basis: 10px; }
   .tq-tb-chips .tq-tb-chip:nth-child(n+4) { display: none; }
 }
+
+/* ==================== 战斗打击感 ====================
+   3D 小人在 WebGL 层，DOM 只留血条与名字；立绘在 .is-3d 下隐去，
+   但节点保留（3D 靠它定位、点击、读血量）。 */
+
+/* 3D 模式：隐去立绘，但保留名字/星级/羁绊角标 */
+.tq-hex-shared .tq-bu.is-3d .tq-bu-av .tq-art { opacity: 0; }
+.tq-hex-shared .tq-bu.is-3d .tq-bu-av {
+  background: none; border-color: transparent; box-shadow: none;
+}
+.tq-hex-shared .tq-bu.is-3d .tq-bu-av b {
+  opacity: 0;   /* 立绘占位字母也隐去，3D 小人已经画出来了 */
+}
+.tq-hex-shared .tq-bu.is-3d .tq-bu-info {
+  position: absolute; left: 50%; bottom: -1px; transform: translateX(-50%);
+  padding: 0 3px; border-radius: 3px;
+  background: rgba(6, 16, 26, .62); backdrop-filter: blur(1px);
+  opacity: 1;
+}
+.tq-hex-shared .tq-bu.is-3d .tq-bu-name { font-size: 8px; line-height: 1.1; color: #eaf4ff; }
+.tq-hex-shared .tq-bu.is-3d .tq-bu-trs { display: none; }
+.tq-hex-shared .tq-bu.is-3d .tq-bu-stars {
+  position: absolute; top: -2px; left: 50%; transform: translateX(-50%);
+  z-index: 3; font-size: 7px;
+}
+
+/* 血条：主条即时下降，白色残影条慢半拍追（金铲铲的掉血残影） */
+.tq-hex-shared .tq-hpb { position: relative; }
+.tq-hex-shared .tq-hpb .tq-hpb-lag {
+  position: absolute; inset: 0; display: block; height: 100%;
+  background: rgba(255, 245, 225, .55);
+  border-radius: inherit; transform-origin: left center;
+  transition: width .55s cubic-bezier(.22, .9, .3, 1) .12s;
+  pointer-events: none; z-index: 0;
+}
+.tq-hex-shared .tq-hpb i { position: relative; z-index: 1; transition: width .12s linear; }
+.tq-hex-shared .tq-bu.is-3d .tq-hpb {
+  position: absolute; left: 6%; right: 6%; bottom: 15%; height: 4px; margin: 0;
+  border-radius: 3px; overflow: hidden;
+  background: rgba(0, 0, 0, .55); box-shadow: 0 0 0 1px rgba(0, 0, 0, .45);
+}
+
+/* 暴击：更强白闪 + 缩放冲击 */
+.tq-hex-shared .tq-bu.is-crit .tq-bu-av { animation: tqBuCrit .34s ease-out; }
+@keyframes tqBuCrit {
+  0% { filter: brightness(3.4) saturate(1.5); transform: scale(1.16); }
+  55% { transform: scale(.96); }
+  100% { filter: brightness(1); transform: scale(1); }
+}
+
+/* 伤害数字分色 */
+.tq-fx.tq-dmg-hit { color: #f2f7ff; text-shadow: 0 1px 0 #000, 0 0 4px rgba(0, 0, 0, .9); }
+.tq-fx.tq-dmg-skill { color: #d7b6ff; text-shadow: 0 1px 0 #1a0b2c, 0 0 6px rgba(150, 90, 255, .8); }
+.tq-fx.tq-dmg-heal { color: #8cf7b4; text-shadow: 0 1px 0 #04200f, 0 0 6px rgba(60, 230, 140, .6); }
+.tq-fx.tq-dmg-crit {
+  color: #ffd45e; font-size: 17px; font-weight: 900;
+  text-shadow: 0 2px 0 #6b3a00, 0 0 10px rgba(255, 190, 60, .95);
+  animation: tqCritPop .5s cubic-bezier(.2, 1.3, .4, 1) both;
+}
+.tq-fx.tq-dmg-crit::after {
+  content: '暴击'; font-size: 8px; letter-spacing: 1px; display: block;
+  text-align: center; margin-top: -2px; color: #ffb52e;
+}
+@keyframes tqCritPop {
+  0% { transform: translateY(6px) scale(.5); opacity: 0; }
+  45% { transform: translateY(-6px) scale(1.22); opacity: 1; }
+  100% { transform: translateY(-16px) scale(1); opacity: 0; }
+}
+
+/* 胜利 / 失败定格 */
+.tq-hex-shared .tq-bu.is-victory .tq-bu-av {
+  box-shadow: 0 0 0 2px rgba(255, 210, 110, .9), 0 0 16px rgba(255, 190, 70, .75);
+  animation: tqVictory 1.1s ease-out both;
+}
+@keyframes tqVictory {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+.tq-hex-shared .tq-bu.is-defeat { filter: saturate(.35) brightness(.7); }
+
+/* 战斗层胜利/失败整体色调 */
+.tq-battle.is-win { box-shadow: inset 0 0 120px rgba(255, 190, 60, .18); }
+.tq-battle.is-lose { box-shadow: inset 0 0 120px rgba(180, 40, 40, .18); }
+
+/* ============================================================================
+   去卡牌化：备战席 / 上场 / 战斗层里的单位不再有「卡片」
+   保留：名字、星级、费用、装备、血条；去掉：圆角底板、边框、卡面渐变
+   射击：3D 层在 canvas 里画人形手办，DOM 只做定位与交互
+   ============================================================================ */
+.tq-bench .tq-unit.tq-is3d,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d,
+.tq-hex-shared .tq-bu.is-3d {
+  background: transparent !important;
+  border-color: transparent !important;
+  border-width: 0 !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+}
+.tq-bench .tq-unit.tq-is3d .tq-portrait,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d .tq-portrait,
+.tq-bench .tq-unit.tq-is3d .tq-art,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d .tq-art {
+  background: none !important;
+  opacity: 0 !important;
+}
+/* 星级移到脚下，名字压到最底，给手办让出整块画面 */
+.tq-bench .tq-unit.tq-is3d .tq-stars,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d .tq-stars {
+  bottom: 12px !important; font-size: 7px !important; color: #ffe14d !important;
+  text-shadow: 0 1px 3px rgba(0,0,0,.9) !important;
+}
+.tq-bench .tq-unit.tq-is3d .tq-name,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d .tq-name {
+  bottom: 0 !important; height: 11px !important; line-height: 11px !important;
+  font-size: 8px !important; background: rgba(4,10,7,.72) !important;
+  text-shadow: none !important;
+}
+.tq-bench .tq-unit.tq-is3d .tq-cost,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d .tq-cost {
+  background: rgba(0,0,0,.6) !important; border-radius: 5px !important;
+  font-size: 8px !important; padding: 0 3px !important;
+}
+.tq-bench .tq-unit.tq-is3d .tq-sk { display: none !important; }
+/* 备战席槽位底纹也去掉，避免「卡片托」的观感 */
+.tq-bench .tq-slot:has(.tq-unit.tq-is3d) {
+  background: transparent !important; border-color: transparent !important;
+}
+
+/* 棋盘格里的手办：允许溢出格子往上长，才有人物高度感 */
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d { position: absolute; inset: 0; }
+
+/* 战斗层：3D 模式下卡面彻底透明，只剩血条与名字 */
+.tq-hex-shared .tq-bu.is-3d { background: transparent !important; border: 0 !important; }
+.tq-hex-shared .tq-bu.is-3d .tq-bu-av { background: transparent !important; }
+/* 3D 模式下槽位/格子的底板与价格牌一律去掉，只留人物与文字 */
+.tq-bench .tq-slot,
+.tq-hex-arena .tq-cell { background: none !important; }
+.tq-bench .tq-slot:has(.tq-is3d)::before,
+.tq-bench .tq-slot:has(.tq-is3d)::after,
+.tq-hex-arena .tq-cell:has(.tq-is3d)::before,
+.tq-hex-arena .tq-cell:has(.tq-is3d)::after { display: none !important; }
+.tq-bench .tq-unit.tq-is3d .tq-cost,
+.tq-hex-arena .tq-cell .tq-unit.tq-is3d .tq-cost {
+  background: rgba(0,0,0,.55) !important; border: 0 !important;
+  width: 12px; height: 12px; line-height: 12px; border-radius: 50%;
+  font-size: 8px !important; padding: 0 !important; text-align: center;
+}
+
+/* 战斗层：3D 模式下 av 不再是「卡面」，只是一个透明定位框 */
+.tq-hex-shared .tq-bu.is-3d .tq-bu-av,
+.tq-hex-shared .tq-bu.is-gone .tq-bu-av {
+  background: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  overflow: visible !important;
+}
+.tq-hex-shared .tq-bu.is-3d { background: none !important; border: 0 !important; box-shadow: none !important; }
+.tq-hex-shared .tq-bu.is-3d.is-victory::after {
+  border-radius: 50%; inset: 6% 8%;
+  box-shadow: 0 0 0 2px rgba(255,214,94,.85), 0 0 16px 5px rgba(255,190,60,.5);
+}
+
+/* 战斗层 3D 单位：容器不裁切，倒地/击退时人物可以伸出格子 */
+.tq-hex-shared .tq-bu.is-3d,
+.tq-hex-shared .tq-bu.is-3d .tq-bu-av { overflow: visible !important; }

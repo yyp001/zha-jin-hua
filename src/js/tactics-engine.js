@@ -27,27 +27,32 @@
     // ---------------- 种族 13 ----------------
     sanguo:      { name: '三国猛将', icon: '🀄', tiers: [3, 6, 9], eff: { hp: [0.12, 0.25, 0.45], sp: [0.12, 0.25, 0.45] },
                    official: '三国猛将拥有额外生命值与法术强度，并且每赢下一场战斗提升 10%，最多叠加 5 次',
-                   note: '本作按档位给固定生命 / 法强，未做「每胜叠加」' },
-    xinghong:    { name: '腥红之月', icon: '🌑', tiers: [3, 6, 9], eff: { hp: [0.10, 0.20, 0.35], shield: [0.10, 0.18, 0.30] },
+                   stack: { per: 0.10, max: 5 },
+                   note: '每赢下一场对抗玩家的战斗 +10%（最多 5 层），与档位加成叠乘' },
+    xinghong:    { name: '腥红之月', icon: '🌑', tiers: [3, 6, 9], eff: {},
                    official: '队伍损失 50% 生命值后，召唤暴君加里奥砸向敌人最密集处；档位越高加里奥越强',
-                   note: '本作不召唤加里奥，改为全队生命加成 + 开局护盾' },
+                   galio: { hp: [1200, 2000, 3200], atk: [90, 130, 190], armor: 60, stun: 12, aoe: 0.15 },
+                   note: '队伍血量掉到 50% 时真实召唤加里奥：砸地造成范围伤害并击飞' },
     yeyou:       { name: '灵魂莲华夜幽', icon: '🌙', tiers: [2, 4, 6], eff: { sp: [0.20, 0.40, 0.70] },
                    official: '提升全队法术强度，夜幽英雄自身额外获得更多法强' },
     mingzhou:    { name: '灵魂莲华明昼', icon: '🌸', tiers: [2, 4, 6], eff: { as: [0.15, 0.28, 0.45] },
                    official: '明昼英雄释放技能时，会按消耗法力值为全队提供攻速',
-                   note: '本作简化为常驻攻速加成' },
+                   note: '明昼英雄每放一次技能，按消耗法力给全队加攻速（每人最多叠 40%）' },
     yueshen:     { name: '月神', icon: '🌕', tiers: [3], eff: { hp: [0.25], crit: [0.10], sp: [0.20] },
                    official: '战斗中，星级最低的月神英雄提升 1 星',
-                   note: '本作不改变星级，改为月神单位生命 / 暴击 / 法强加成' },
+                   note: '星级最低的月神英雄按 +1 星结算' },
     senlin:      { name: '永恒之森', icon: '🌳', tiers: [3, 6, 9], eff: { armor: [0.20, 0.35, 0.55], atk: [0.06, 0.12, 0.20] },
                    official: '每过 2 秒，永恒之森英雄获得护甲、魔抗、攻击力与法强，最多叠加 5 层',
-                   note: '本作简化为开战即生效的固定双抗与攻击加成' },
+                   stack: { every: 20, max: 5, ratio: 0.20 },
+                   note: '每 2 秒叠一层（双抗 / 攻击 / 法强），最多 5 层' },
     tianshen:    { name: '天神', icon: '⚡', tiers: [2, 4, 6, 8], eff: { dr: [0.10, 0.18, 0.26, 0.35], sp: [0.05, 0.10, 0.15, 0.22] },
                    official: '攻击 6 次或生命值低于 50% 后飞升，获得伤害减免并造成额外真实伤害',
-                   note: '本作简化为常驻减伤与法强（未做飞升触发）' },
+                   ascend: { dr: [0.15, 0.20, 0.25, 0.30], tru: [0.15, 0.20, 0.25, 0.30], hits: 6 },
+                   note: '攻击满 6 次或血量跌破 50% 即飞升：追加减伤并造成额外真实伤害' },
     yujianxian:  { name: '玉剑仙', icon: '🗡️', tiers: [2, 4, 6], eff: { mana: [15, 30, 50] },
                    official: '玉剑仙获得额外的法力值生成',
-                   note: '本作简化为开局法力值' },
+                   manaGain: [0.25, 0.45, 0.75],
+                   note: '开局携带法力，并且普攻回蓝更快（+25% / +45% / +75%）' },
     fuxing:      { name: '福星', icon: '🧧', tiers: [3, 6], eff: { fortune: [1, 2] },
                    official: '赢下一场对抗玩家的战斗后获得战利品法球；越久没拿到法球，掉落越丰厚（6 福星每次胜利额外掉落稀有法球）' },
     ninja:       { name: '忍者', icon: '🥷', tiers: [1, 4], eff: { atk: [0.25, 0.55], sp: [0.25, 0.55] },
@@ -61,12 +66,13 @@
     // ---------------- 职业 13 ----------------
     cike:        { name: '刺客', icon: '🔪', tiers: [2, 4, 6], eff: { crit: [0.15, 0.30, 0.50], critdmg: [0.20, 0.40, 0.70] },
                    official: '开局跳到敌方后排；刺客的技能可以暴击，并获得额外暴击率与暴击伤害',
-                   note: '本作不做跳后排，保留暴击率 / 暴击伤害' },
+                   note: '开局真实跳向敌方后排空格，并保留暴击率 / 暴击伤害' },
     doushi:      { name: '斗士', icon: '💪', tiers: [2, 4, 6, 8], eff: { hp: [0.15, 0.30, 0.50, 0.80] },
                    official: '斗士获得额外生命值（8 斗士 +1800 生命）' },
     juedou:      { name: '决斗大师', icon: '🌀', tiers: [2, 4, 6, 8], eff: { as: [0.15, 0.30, 0.50, 0.80] },
                    official: '决斗大师移动更快，攻击会叠加攻速，最多 8 层',
-                   note: '本作简化为常驻攻速加成' },
+                   stack: { per: [0.05, 0.08, 0.12, 0.18], max: 8 },
+                   note: '每次攻击叠一层攻速，最多 8 层（档位越高每层越多）' },
     lieren:      { name: '猎人', icon: '🏹', tiers: [2, 3, 4, 5], eff: { atk: [0.10, 0.18, 0.28, 0.42] },
                    official: '每隔数秒，所有猎人集火生命值百分比最低的敌人并造成额外伤害',
                    special: 'hunter' },
@@ -88,10 +94,12 @@
                    official: '战斗开始时，宗师会降低所有敌人的攻击速度' },
     yaoguang:    { name: '耀光使', icon: '☀️', tiers: [2, 4], eff: { sp: [0.15, 0.30] },
                    official: '耀光使的技能会降低命中敌人的攻击力',
-                   note: '本作简化为法强加成，未实现降攻' },
+                   atkDown: [0.20, 0.35],
+                   note: '技能命中后降低目标攻击力（20% / 35%，持续本场）' },
     yeying:      { name: '夜影', icon: '🌘', tiers: [2, 3, 4], eff: { crit: [0.10, 0.20, 0.35] },
                    official: '每 3 次攻击，夜影会进入潜行并造成额外魔法伤害',
-                   note: '本作简化为暴击率加成，未实现潜行' },
+                   shadow: { every: 3, ticks: 12, dmg: [0.20, 0.30, 0.45] },
+                   note: '每 3 次攻击潜行 1.2 秒（不可被选中）并追加魔法伤害' },
     langren:     { name: '浪人', icon: '🌊', tiers: [1, 2], eff: { shield: [0.50, 0.90] },
                    official: '战斗开始时，若浪人周围没有友军，则获得相当于最大生命值的护盾（2 浪人额外获得吸血）',
                    special: 'startShield' },
@@ -482,12 +490,14 @@
   // 六邻居：odd-r 布局，奇数行与偶数行的偏移方向不同
   const NB_EVEN = [[1, 0], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]];
   const NB_ODD = [[1, 0], [1, -1], [0, -1], [-1, 0], [0, 1], [1, 1]];
-  function neighbors(p) {
+  // wide = true 时行范围放宽到整块战场（0..7）：刺客跳进敌方半场后仍要能走位
+  function neighbors(p, wide) {
     const dirs = (p.r & 1) ? NB_ODD : NB_EVEN;
+    const maxR = wide ? BOARD_ROWS * 2 : BOARD_ROWS;
     const out = [];
     for (let i = 0; i < dirs.length; i++) {
       const c = p.c + dirs[i][0], r = p.r + dirs[i][1];
-      if (c >= 0 && c < BOARD_COLS && r >= 0 && r < BOARD_ROWS) out.push({ c: c, r: r });
+      if (c >= 0 && c < BOARD_COLS && r >= 0 && r < maxR) out.push({ c: c, r: r });
     }
     return out;
   }
@@ -558,7 +568,7 @@
         id: i, name: i === 0 ? this.playerName : AI_NAMES[i - 1], isHuman: i === 0,
         hp: BASE_HP, gold: 4, level: 1, xp: 0,
         board: [], bench: [], shop: [], chosen: [], items: [], locked: false,
-        streak: 0, alive: true, rank: 0, lastOpp: null,
+        streak: 0, alive: true, rank: 0, lastOpp: null, sanguoStacks: 0,
         // 江湖机遇累加值（0 表示没有）：属性类为百分比，gold/interest/xp/items 为绝对值
         aug: { atk: 0, hp: 0, armor: 0, sp: 0, as: 0, crit: 0, dr: 0, gold: 0, interest: 0, luck: 0 },
         augments: [],
@@ -574,6 +584,8 @@
   }
 
   const baseOf = (key) => UNITS[key] || MONSTERS[key] || null;
+  // 棋子自带的羁绊列表（野怪没有羁绊，返回空数组）
+  const traitDef0 = (key) => (baseOf(key) && baseOf(key).traits) || [];
 
   // 玩家对战掉血：对齐官方「基础伤害随阶段递增 + 每个存活棋子伤害」。
   // 本作每 4 回合一阶段（与前端阶段牌一致）；前 2 阶段沿用 2+存活，避免前期过痛。
@@ -973,12 +985,34 @@
   // ==================== 战斗模拟（位置化） ====================
   // 双方各占 7×4 半场，逐 tick 行动：射程内就打，射程外朝最近敌人走一格。
   // 这样才有「前排挡枪、后排输出、近战要贴脸、远程要留距离」的站位博弈。
-  TacticsEngine.prototype.simulate = function (boardA, boardB, augA, augB) {
-    const mkSide = (board, tag, augBonus) => {
+  TacticsEngine.prototype.simulate = function (boardA, boardB, augA, augB, ctx) {
+    const mkSide = (board, tag, augBonus, owner) => {
       const act = this.activeTraits(board);
+      // 月神（官方）：战斗中星级最低的月神英雄提升 1 星——结算时按 +1 星取数值
+      let moonIdx = -1;
+      if (act.yueshen) {
+        let low = 9;
+        board.forEach((u, i) => {
+          if (traitDef0(u.key).indexOf('yueshen') < 0) return;
+          if (u.star < low) { low = u.star; moonIdx = i; }
+        });
+      }
+      // 三国猛将：每赢一场 +10%，最多 5 层（与档位加成叠乘）
+      const sg = Math.max(0, Math.min(5, (owner && owner.sanguoStacks) || 0));
       return board.map((u, i) => {
         const s = this.statsOf(u, act, augBonus);
         if (!s) return null;
+        // 月神升星：只抬星级最低的那一个
+        if (i === moonIdx && u.star < 3) {
+          const up = (STAR_MUL[u.star + 1] || 1) / (STAR_MUL[u.star] || 1);
+          s.hp = Math.round(s.hp * up);
+          s.atk = Math.round(s.atk * up);
+          s.armor = Math.round(s.armor * up);
+        }
+        if (sg && traitDef0(u.key).indexOf('sanguo') >= 0) {
+          s.hp = Math.round(s.hp * (1 + 0.10 * sg));
+          s.sp += 0.10 * sg;
+        }
         const local = (u.pos && typeof u.pos.c === 'number') ? u.pos : idxToPos(u.slot != null ? u.slot : i);
         return {
           tag: tag, idx: i, key: u.key, star: u.star, name: s.name, role: s.role,
@@ -989,7 +1023,12 @@
           skill: s.skill, shield: 0, stunT: 0, alive: true, act: act,
           // 福气临门：原生 5 费的专属被动（见 FIVE_BONUS）
           five: FIVE_BONUS[u.key] || null, cost: (UNITS[u.key] || {}).cost || 0,
-          // local 坐标：r = 3 第一排（贴近中线）、0 最后排；两方语义一致
+          // ---- 羁绊运行时状态（飞升 / 叠层 / 潜行）----
+          hits: 0, ascended: false, duelStack: 0, forestStack: 0, stealthT: 0, attacks: 0, spGain: 0,
+          // 玉剑仙：普攻回蓝倍率
+          manaGain: (act.yujianxian && traitDef0(u.key).indexOf('yujianxian') >= 0)
+            ? 1 + TRAITS.yujianxian.manaGain[act.yujianxian - 1] : 1,
+          // local 坐标：r = 3 第一排（贴近中线）、0 最后排；r = 7 是敌方最后排（刺客落点）
           pos: {
             c: Math.max(0, Math.min(BOARD_COLS - 1, local.c)),
             r: Math.max(0, Math.min(BOARD_ROWS - 1, local.r)),
@@ -998,8 +1037,8 @@
         };
       }).filter(Boolean);
     };
-    const A = mkSide(boardA, 'A', augA);
-    const B = mkSide(boardB, 'B', augB);
+    const A = mkSide(boardA, 'A', augA, ctx && ctx.A);
+    const B = mkSide(boardB, 'B', augB, ctx && ctx.B);
     const actA = this.activeTraits(boardA);
     const actB = this.activeTraits(boardB);
 
@@ -1030,13 +1069,6 @@
         if (alone) u.shield += Math.round(u.maxHp * pct);
       });
     };
-    // 腥红之月：全队开局护盾（本作不召唤加里奥）
-    const crimsonShield = (side, act) => {
-      const lv = act.xinghong || 0;
-      if (!lv) return;
-      const pct = TRAITS.xinghong.eff.shield[lv - 1];
-      side.forEach((u) => { if (u.alive) u.shield += Math.round(u.maxHp * pct); });
-    };
     // 宗师：开战降低敌方攻速
     const zongshiSlow = (foeSide, act) => {
       const lv = act.zongshi || 0;
@@ -1049,7 +1081,6 @@
     };
     keeperShield(A, actA); keeperShield(B, actB);
     roninShield(A, actA); roninShield(B, actB);
-    crimsonShield(A, actA); crimsonShield(B, actB);
     zongshiSlow(B, actA); zongshiSlow(A, actB);
 
     // local → 全局行：A 在下半场 0..3，B 镜像到上半场 4..7
@@ -1062,17 +1093,113 @@
     const events = [];
     const rng = this.rng;
     let t = 0;
-    const MAX_T = 400;
+    // 常规时限 400 tick（约 40 秒）；打不完就进加时赛，攻击力逐级提升直到分出胜负。
+    // 上限 600 tick 兜底，避免「治疗互刷」把单场战斗拖成无限循环。
+    const MAX_T = 600;
+
+    // ---- 刺客：开局真实跳到敌方后排 ----
+    // 本地坐标里 r = 7 就是敌方最后排（toG 会把 B 的 r 镜像回去），
+    // 落点按「敌方最后一排 → 倒数第二排 → 中间排」顺序找空格，跳过去之后照常走位输出。
+    const cikeJump = (side, foeSide, act, tag) => {
+      const lv = act.cike || 0;
+      if (!lv) return;
+      const foeCells = {};
+      foeSide.forEach((f) => {
+        if (f.alive) foeCells[kOf(toG(f.tag, f.pos))] = 1;
+      });
+      side.forEach((u) => {
+        if (!u.alive || traitDef0(u.key).indexOf('cike') < 0) return;
+        let spot = null;
+        for (let r = 7; r >= 5 && !spot; r--) {
+          const free = [];
+          const empty = [];
+          for (let c = 0; c < BOARD_COLS; c++) {
+            const p = { c: c, r: r };
+            const g = toG(tag, p);
+            if (occ[tag][kOf(g)]) continue;
+            free.push(p);
+            // 优先落在没人站的格子，实在没有才贴着敌人落
+            if (!foeCells[kOf(g)]) empty.push(p);
+          }
+          const pool = empty.length ? empty : free;
+          if (pool.length) spot = pool[Math.floor(rng() * pool.length)];
+        }
+        if (!spot) return;
+        delete occ[tag][kOf(toG(tag, u.pos))];
+        u.pos = spot;
+        occ[tag][kOf(toG(tag, spot))] = u;
+        events.push({ t: 0, a: tag, from: u.idx, kind: 'jump', c: spot.c, r: spot.r });
+      });
+    };
+    cikeJump(A, B, actA, 'A');
+    cikeJump(B, A, actB, 'B');
+
+    // ---- 腥红之月：队伍掉到 50% 血时召唤暴君加里奥 ----
+    // 真实往场上塞一个单位：砸在敌人最密集的那一列，落地造成范围伤害并击飞。
+    let galioSeq = 0;
+    const summonGalio = (side, foe, act, tag, tt) => {
+      const lv = act.xinghong || 0;
+      if (!lv || side._galio) return;
+      const totalMax = side.reduce((s, u) => s + u.maxHp, 0);
+      const totalHp = side.reduce((s, u) => s + (u.alive ? u.hp : 0), 0);
+      if (totalMax <= 0 || totalHp / totalMax > 0.5) return;
+      side._galio = true;
+      const cfg = TRAITS.xinghong.galio;
+      // 敌人最密集的一列
+      const cols = {};
+      foe.forEach((f) => { if (f.alive) cols[f.pos.c] = (cols[f.pos.c] || 0) + 1; });
+      let bestC = 3, bestN = -1;
+      Object.keys(cols).forEach((c) => { if (cols[c] > bestN) { bestN = cols[c]; bestC = Number(c); } });
+      // 落点：敌我中线附近的空格（本地 r=4 起，越靠近敌人越好）
+      let spot = null;
+      const ORDER = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6];
+      for (let r = 4; r <= 6 && !spot; r++) {
+        for (let i = 0; i < ORDER.length && !spot; i++) {
+          const c = bestC + ORDER[i];
+          if (c < 0 || c >= BOARD_COLS) continue;
+          const p = { c: c, r: r };
+          if (occ[tag][kOf(toG(tag, p))]) continue;
+          spot = p;
+        }
+      }
+      if (!spot) spot = { c: bestC, r: 4 };
+      const gal = {
+        tag: tag, idx: 900 + (galioSeq++), key: 'galio', star: lv, name: '加里奥', role: 'tank',
+        hp: cfg.hp[lv - 1], maxHp: cfg.hp[lv - 1], atk: cfg.atk[lv - 1], armor: cfg.armor,
+        crit: 0.05, critdmg: 1.5, sp: 1, dr: 0.10, asMul: 1, range: 1,
+        drain: 0, skillCrit: 0, mana: 0, manaMax: 100, skill: null, shield: 0, stunT: 0, alive: true,
+        act: {}, five: null, cost: 0, pos: { c: spot.c, r: spot.r },
+        hits: 0, ascended: false, duelStack: 0, forestStack: 0, stealthT: 0, attacks: 0, spGain: 0, manaGain: 1,
+        atkTimer: 0, atkGap: Math.max(3, Math.round(ATTACK_TICKS / 1)),
+      };
+      occ[tag][kOf(toG(tag, spot))] = gal;
+      events.push({ t: tt, a: tag, from: gal.idx, to: gal.idx, dmg: 0, kind: 'summon', skill: '加里奥降临', c: spot.c, r: spot.r });
+      // 落地范围伤害 + 击飞
+      foe.forEach((f) => {
+        if (!f.alive) return;
+        if (hexDist(toG(tag, spot), toG(f.tag, f.pos)) > 2) return;
+        const dmg = Math.max(1, Math.round(f.maxHp * cfg.aoe));
+        f.hp -= dmg;
+        f.stunT = Math.max(f.stunT, cfg.stun);
+        if (f.hp <= 0) { f.hp = 0; f.alive = false; }
+        events.push({ t: tt, a: tag, from: gal.idx, to: f.idx, dmg: dmg, kind: 'skill', skill: '加里奥降临', dead: !f.alive });
+      });
+      side.push(gal);
+    };
 
     const nearest = (foe, from) => {
       let best = null, bd = 999;
+      let fallback = null, fd = 999;
       for (let i = 0; i < foe.length; i++) {
         const f = foe[i];
         if (!f.alive) continue;
         const d = hexDist(from, toG(f.tag, f.pos));
+        // 夜影潜行期间不可被选中，但全场都潜行时必须兜底，避免双方站着不动
+        if (f.stealthT > 0) { if (d < fd) { fd = d; fallback = f; } continue; }
         if (d < bd) { bd = d; best = f; }
       }
-      return best ? { u: best, d: bd } : null;
+      if (best) return { u: best, d: bd };
+      return fallback ? { u: fallback, d: fd } : null;
     };
 
     const dealDamage = (att, tgt, mult, isSkill) => {
@@ -1088,6 +1215,10 @@
         const absorb = Math.min(tgt.shield, dmg);
         tgt.shield -= absorb;
         dmg -= absorb;
+      }
+      // 天神飞升：额外真实伤害（不吃护甲与减伤；护盾上面已经扣过，所以也绕盾）
+      if (att.ascended && att.ascendTru) {
+        dmg += Math.max(1, Math.round(dmg * att.ascendTru));
       }
       tgt.hp -= dmg;
       // 星界赐福：全能吸血，按实际造成的伤害回血
@@ -1105,9 +1236,11 @@
       const near = nearest(foe, from);
       if (!near) return null;
       let best = null, bd = near.d;
-      neighbors(u.pos).forEach((p) => {
+      neighbors(u.pos, true).forEach((p) => {
         const g = toG(u.tag, p);
-        if (occ[u.tag][kOf(g)]) return;
+        const hold = occ[u.tag][kOf(g)];
+        // 尸体不挡路：阵亡单位不应把队友永久卡在原地
+        if (hold && hold.alive) return;
         let d = 999;
         for (let i = 0; i < foe.length; i++) {
           if (!foe[i].alive) continue;
@@ -1134,6 +1267,48 @@
         att.extraCast = (att.extraCast || 0) + 1;
         att.castNow = true;
       }
+    };
+
+    // ---- 天神飞升（官方：攻击满 6 次或血量跌破 50%）----
+    // 飞升后立刻拿到一档额外减伤，并在之后所有伤害里附加真实伤害（见 dealDamage）。
+    const ascend = (u, tt) => {
+      if (!u || u.ascended || !u.act || !u.act.tianshen) return;
+      const lv = u.act.tianshen;
+      const cfg = TRAITS.tianshen.ascend;
+      u.ascended = true;
+      u.dr = Math.min(0.75, u.dr + cfg.dr[lv - 1]);
+      u.ascendTru = cfg.tru[lv - 1];
+      events.push({ t: tt, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: '飞升' });
+    };
+
+    // 攻击/技能对敌方施加减益（耀光使）：同目标累计上限 50%，避免连放技能把攻击削成 1
+    const yaoguangDown = (u, tgt, tt) => {
+      if (!u.act || !u.act.yaoguang || traitDef0(u.key).indexOf('yaoguang') < 0) return;
+      if (!tgt || !tgt.alive) return;
+      const cut = TRAITS.yaoguang.atkDown[u.act.yaoguang - 1];
+      const used = tgt.yaoDown || 0;
+      const take = Math.min(cut, Math.max(0, 0.50 - used));
+      if (take <= 0) return;
+      tgt.yaoDown = used + take;
+      tgt.atk = Math.max(1, Math.round(tgt.atk * (1 - take)));
+      events.push({ t: tt, a: u.tag, from: u.idx, to: tgt.idx, dmg: 0, kind: 'debuff', skill: '耀光' });
+    };
+
+    // 明昼：释放技能时按消耗法力给全队加攻速（每人最多 +40%）
+    const mingzhouBuff = (u, side, tt) => {
+      if (!u.act || !u.act.mingzhou || traitDef0(u.key).indexOf('mingzhou') < 0) return;
+      const manaCost = (u.skill && u.skill.mana) || 100;
+      const add = Math.min(0.40, (manaCost / 100) * 0.08);
+      let n = 0;
+      side.forEach((x) => {
+        if (!x.alive || (x.spGain || 0) >= 0.40) return;
+        const give = Math.min(add, 0.40 - (x.spGain || 0));
+        x.spGain = (x.spGain || 0) + give;
+        x.asMul += give;
+        x.atkGap = Math.max(3, Math.round(ATTACK_TICKS / x.asMul));
+        n++;
+      });
+      if (n) events.push({ t: tt, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: '明昼' });
     };
 
     // ---- 释放技能（普攻后触发；永恩追击复用同一函数）----
@@ -1173,6 +1348,14 @@
         events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: rr.dmg, kind: 'stun', skill: sk.name, dead: rr.dead });
         if (rr.dead) onKill(u, tgt);
       }
+
+      // 耀光使：技能命中后降低目标攻击力（AoE 命中几个就削几个）
+      if (u.act && u.act.yaoguang && traitDef0(u.key).indexOf('yaoguang') >= 0) {
+        if (sk.type === 'aoe') foe.filter((x) => x.alive).forEach((x) => yaoguangDown(u, x, t));
+        else if (tgt && tgt.alive) yaoguangDown(u, tgt, t);
+      }
+      // 明昼：按这次技能消耗的法力给全队加攻速
+      mingzhouBuff(u, side, t);
 
       if (!u.five) return;
       // ---- 福气临门（5 费专属）----
@@ -1235,6 +1418,32 @@
             events.push({ t: tt, a: u.tag, from: u.idx, to: u.idx, dmg: Math.round(u.maxHp * 0.35), kind: 'shield', skill: '霸王之躯' });
           }
         });
+        // 永恒之森：每 2 秒叠一层（双抗 / 攻击 / 法强），最多 5 层
+        side.forEach((u) => {
+          if (!u.alive || !u.act || !u.act.senlin) return;
+          if (traitDef0(u.key).indexOf('senlin') < 0) return;
+          const cfg = TRAITS.senlin.stack;
+          if (u.forestStack >= cfg.max) return;
+          u.forestT = (u.forestT || 0) + 1;
+          if (u.forestT < cfg.every) return;
+          u.forestT = 0;
+          u.forestStack += 1;
+          const lv = u.act.senlin - 1;
+          u.armor = Math.round(u.armor * (1 + TRAITS.senlin.eff.armor[lv] * cfg.ratio));
+          u.atk = Math.round(u.atk * (1 + TRAITS.senlin.eff.atk[lv] * cfg.ratio));
+          u.sp += TRAITS.senlin.eff.armor[lv] * cfg.ratio * 0.5;
+          events.push({ t: tt, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: '永恒之森', stack: u.forestStack });
+        });
+        // 天神：血量跌破 50% 立即飞升（与「攻击满 6 次」两条路径互不冲突）
+        side.forEach((u) => {
+          if (!u.alive || u.ascended || !u.act || !u.act.tianshen) return;
+          if (traitDef0(u.key).indexOf('tianshen') < 0) return;
+          if (u.hp <= u.maxHp * 0.5) ascend(u, tt);
+        });
+        // 夜影潜行倒计时
+        side.forEach((u) => { if (u.stealthT > 0) u.stealthT -= 1; });
+        // 腥红之月：队伍掉到一半血就召唤加里奥（每场一次）
+        summonGalio(side, pair[1], (side[0] && side[0].act) || {}, side[0] ? side[0].tag : 'A', tt);
         // 基兰·时间馈赠：每场第一次有友军阵亡时，以 40% 生命复活
         const zl = side.find((u) => u.alive && u.key === 'jilan' && !u.reviveUsed);
         if (!zl) return;
@@ -1285,9 +1494,38 @@
             if (best) tgt = best;
           }
           const r = dealDamage(u, tgt, 0.35, false);
-          u.mana = Math.min(u.manaMax, u.mana + MANA_PER_ATTACK);
+          u.mana = Math.min(u.manaMax, u.mana + Math.round(MANA_PER_ATTACK * (u.manaGain || 1)));
+          u.attacks = (u.attacks || 0) + 1;
+          u.hits = (u.hits || 0) + 1;
           if (t === 1 || r.dead || r.crit) {
             events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: r.dmg, crit: r.crit, dead: r.dead, kind: 'atk' });
+          }
+          if (r.dead) onKill(u, tgt);
+          // ---- 普攻触发的羁绊 ----
+          // 决斗大师：每次攻击叠一层攻速，最多 8 层
+          if (u.act && u.act.juedou && traitDef0(u.key).indexOf('juedou') >= 0) {
+            const cfg = TRAITS.juedou.stack;
+            if (u.duelStack < cfg.max) {
+              u.duelStack += 1;
+              u.asMul += cfg.per[u.act.juedou - 1];
+              u.atkGap = Math.max(3, Math.round(ATTACK_TICKS / u.asMul));
+              events.push({ t: t, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: '决斗大师', stack: u.duelStack });
+            }
+          }
+          // 天神：累计 6 次攻击飞升（血量条件在 tick 里判）
+          if (u.act && u.act.tianshen && traitDef0(u.key).indexOf('tianshen') >= 0 && !u.ascended
+            && u.hits >= TRAITS.tianshen.ascend.hits) ascend(u, t);
+          // 夜影：每 3 次攻击潜行 1.2 秒并追加魔法伤害
+          if (u.act && u.act.yeying && traitDef0(u.key).indexOf('yeying') >= 0) {
+            const cfg = TRAITS.yeying.shadow;
+            if (u.attacks % cfg.every === 0) {
+              u.stealthT = cfg.ticks;
+              const extra = Math.max(1, Math.round(u.atk * cfg.dmg[u.act.yeying - 1]));
+              tgt.hp -= extra;
+              if (tgt.hp <= 0) { tgt.hp = 0; tgt.alive = false; }
+              events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: extra, kind: 'skill', skill: '夜影', dead: !tgt.alive });
+              if (!tgt.alive) onKill(u, tgt);
+            }
           }
           // 神射手：普攻弹射到额外目标（档位 = 弹射人数，伤害 50%）
           const ricN = (u.act && u.act.shenshe && traitDef(u.key).indexOf('shenshe') >= 0)
@@ -1373,7 +1611,7 @@
     } else {
     pairs.forEach((pair) => {
       const a = pair[0], b = pair[1];
-      const sim = this.simulate(a.board, b.board, a.aug, b.aug);
+      const sim = this.simulate(a.board, b.board, a.aug, b.aug, { A: a, B: b });
       const winner = sim.winner === 'A' ? a : b;
       const loser = sim.winner === 'A' ? b : a;
       // 官方：平局双方都算失败（都掉血、连胜都清零）
@@ -1391,6 +1629,13 @@
       loser.hp -= dmg;
       winner.streak = winner.streak >= 0 ? winner.streak + 1 : 1;
       loser.streak = loser.streak <= 0 ? loser.streak - 1 : -1;
+      // 三国猛将：赢下一场对抗玩家的战斗后，全队加成 +10%（最多 5 层，输了不清零）
+      if ((this.activeTraits(winner.board).sanguo || 0) > 0) {
+        winner.sanguoStacks = Math.min(5, (winner.sanguoStacks || 0) + 1);
+        if (winner.isHuman) {
+          this.log.push(`🀄 三国猛将叠到 ${winner.sanguoStacks} 层（+${winner.sanguoStacks * 10}% 生命与法强）`);
+        }
+      }
       // 耐心学习：与玩家战斗后胜 +2 经验 / 负 +3 经验
       if (winner.aug && winner.aug.xpWin) this.grantXp(winner, winner.aug.xpWin);
       if (loser.aug && loser.aug.xpLose) this.grantXp(loser, loser.aug.xpLose);
@@ -1425,7 +1670,7 @@
     if (pool.length === 1) {
       const solo = pool[0];
       const ghost = alive.find((p) => p.id !== solo.id) || solo;
-      const sim = this.simulate(solo.board, ghost.board.map((u) => Object.assign({}, u, { items: (u.items || []).slice() })), solo.aug, ghost.aug);
+      const sim = this.simulate(solo.board, ghost.board.map((u) => Object.assign({}, u, { items: (u.items || []).slice() })), solo.aug, ghost.aug, { A: solo, B: ghost });
       if (sim.winner === 'B') {
         const dmg = this.pvpDamage(this.round, sim.survivors, sim.B); solo.hp -= dmg;
         if (solo.hp <= 0) { solo.hp = 0; solo.alive = false; }
@@ -1801,7 +2046,7 @@
     const itemN = this.round <= 4 ? 2 : 1;
     this.players.filter((p) => p.alive).forEach((p) => {
       const foe = mb.map((u) => Object.assign({}, u, { items: [] }));
-      const sim = this.simulate(p.board, foe, p.aug, null);
+      const sim = this.simulate(p.board, foe, p.aug, null, { A: p, B: null });
       const win = sim.winner === 'A';
       let gold = 0, items = 0, dmg = 0;
       if (win) {
