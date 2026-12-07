@@ -1,0 +1,54 @@
+# 赌桌语音包台词（50 条 · 原创致敬）
+# 说明：全部为原创台词，捕捉港式/华语赌片"名场面"的语感与气势，
+#       不使用任何电影原声，也不逐字照搬受版权保护的电影台词。
+# 格式：id|分组|音色|台词
+p01|allin|yunjian|这一把，我全押了，你敢不敢跟
+p02|allin|yunjian|全部推上去，不给自己留退路
+p03|allin|yunjian|梭哈，输赢就在这一手
+p04|allin|yunjian|我押上全部，就看你的胆量
+p05|allin|yunjian|桌上这些，我全要了
+p06|allin|yunjian|别眨眼，这一把见真章
+p07|allin|yunjian|我把身家都摆上桌了
+p08|allin|yunjian|跟，还是不跟，你一句话
+p09|allin|yunjian|这一注下去，没有回头路
+p10|allin|yunjian|全下，痛快一点
+p11|taunt|xiaoxiao|你的手在抖，我看得见
+p12|taunt|xiaoxiao|牌好牌坏，脸上藏不住
+p13|taunt|xiaoxiao|我在等你犯错
+p14|taunt|xiaoxiao|想赢我，你还差几年火候
+p15|taunt|xiaoxiao|你的眼神已经出卖你了
+p16|taunt|xiaoxiao|别装了，你的牌不大
+p17|taunt|xiaoxiao|玩这个，光靠运气不够
+p18|taunt|xiaoxiao|我赌你不敢开
+p19|taunt|xiaoxiao|沉不住气的人，赢不走钱
+p20|taunt|xiaoxiao|桌子就这么大，胆子小的先让开
+p21|confident|yunxi|这一手，我等了很久
+p22|confident|yunxi|天助我也
+p23|confident|yunxi|牌面自己会说话
+p24|confident|yunxi|今天手气在我这边
+p25|confident|yunxi|这把稳了，各位随意
+p26|confident|yunxi|好牌在手，天下我有
+p27|confident|yunxi|让一让，我要收钱了
+p28|confident|yunxi|运气来了，挡都挡不住
+p29|confident|yunxi|这局，我先谢过各位
+p30|confident|yunxi|牌桌之上，没有侥幸
+p31|dejected|yunyang|这牌，是真的没法玩
+p32|dejected|yunyang|我认了，这局你赢
+p33|dejected|yunyang|手气背到家了
+p34|dejected|yunyang|算了，留得青山在
+p35|dejected|yunyang|这一把，就当交学费
+p36|dejected|yunyang|牌不好，心不能乱
+p37|dejected|yunyang|今天先撤，下次再来
+p38|dejected|yunyang|输得起，才玩得起
+p39|dejected|yunyang|我弃了，不勉强
+p40|dejected|yunyang|运气总会转回来的
+p41|closing|yunjian|承让了，各位
+p42|closing|yunjian|钱赚不完，牌也打不完
+p43|closing|yunjian|今天到此为止，见好就收
+p44|closing|yunjian|赢要赢得体面，输要输得干脆
+p45|closing|yunjian|牌桌散了，交情还在
+p46|closing|yunjian|下一局，我还在这儿等你们
+p47|closing|yunjian|风水轮流转，别急着走
+p48|closing|yunjian|这一桌，我记下了
+p49|closing|yunjian|赢家不笑，输家不哭
+p50|closing|yunjian|江湖路远，牌桌再见

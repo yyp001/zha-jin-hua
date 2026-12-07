@@ -1,0 +1,162 @@
+/* ==================== K线训练营 ==================== */
+/* 深色金融风；遵循中国股市惯例：涨=红、跌=绿（与欧美相反） */
+:root {
+  --kn-bg: #0b1210;
+  --kn-card: #141d19;
+  --kn-card2: #1a2520;
+  --kn-line: rgba(240, 212, 147, .16);
+  --kn-text: #e8f0ea;
+  --kn-dim: #8fa89a;
+  --kn-gold: #f0d493;
+  --kn-up: #ef5350;      /* 涨：红 */
+  --kn-down: #26a69a;    /* 跌：绿 */
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(900px 500px at 50% -120px, rgba(240, 212, 147, .07), transparent 60%),
+    var(--kn-bg);
+  color: var(--kn-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.kn-app { max-width: 760px; margin: 0 auto; padding: 0 12px 22px; }
+
+/* ---- 顶栏 ---- */
+.kn-top {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 2px 10px;
+  background: linear-gradient(180deg, var(--kn-bg) 72%, rgba(11, 18, 16, 0));
+}
+.kn-back {
+  min-height: 38px; padding: 0 12px; border-radius: 9px; cursor: pointer;
+  background: rgba(255, 255, 255, .05); color: var(--kn-dim);
+  border: 1px solid var(--kn-line); font-size: 13px;
+}
+.kn-back:hover { color: var(--kn-gold); border-color: rgba(240, 212, 147, .4); }
+.kn-title { flex: 1 1 auto; font-size: 16px; font-weight: 700; letter-spacing: .5px; }
+.kn-chips { font-size: 12px; color: var(--kn-dim); white-space: nowrap; }
+.kn-chips b { color: var(--kn-gold); font-size: 15px; margin-left: 3px; }
+
+/* ---- 面板 ---- */
+.kn-panel {
+  padding: 16px 14px 18px; border-radius: 14px;
+  background: linear-gradient(180deg, var(--kn-card2), var(--kn-card));
+  border: 1px solid var(--kn-line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .35);
+}
+.kn-panel.hidden { display: none; }
+.kn-h2 { margin: 2px 0 10px; font-size: 17px; }
+.kn-hint { margin: 0 0 14px; font-size: 12.5px; color: var(--kn-dim); line-height: 1.7; }
+.kn-hint b { color: var(--kn-gold); }
+.kn-rule {
+  margin: 14px 0 0; padding-top: 12px; border-top: 1px dashed var(--kn-line);
+  font-size: 11.5px; color: #6f8579; line-height: 1.7;
+}
+.kn-rule b { color: #a8c9b8; }
+
+/* ---- 兑换 ---- */
+.kn-quick { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.kn-quick button {
+  flex: 1 1 60px; min-height: 40px; border-radius: 9px; cursor: pointer;
+  background: rgba(240, 212, 147, .08); color: var(--kn-gold);
+  border: 1px solid rgba(240, 212, 147, .26); font-size: 13px;
+}
+.kn-quick button:hover, .kn-quick button.on {
+  background: rgba(240, 212, 147, .2); border-color: rgba(240, 212, 147, .6);
+}
+.kn-label { display: block; font-size: 12px; color: var(--kn-dim); margin: 0 0 6px; }
+.kn-input {
+  width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px;
+  background: rgba(0, 0, 0, .3); color: var(--kn-text);
+  border: 1px solid var(--kn-line); font-size: 17px; font-weight: 700;
+  font-family: inherit; outline: none;
+}
+.kn-input:focus { border-color: rgba(240, 212, 147, .55); }
+.kn-convert { margin: 10px 0 14px; font-size: 13px; color: var(--kn-dim); }
+.kn-convert b { color: var(--kn-gold); font-size: 19px; margin-left: 4px; }
+
+/* ---- 按钮 ---- */
+.kn-btn {
+  min-height: 44px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+  background: rgba(255, 255, 255, .06); color: var(--kn-text);
+  border: 1px solid var(--kn-line); font-size: 13.5px; font-family: inherit;
+  transition: background .15s, border-color .15s, opacity .15s;
+}
+.kn-btn:hover { background: rgba(255, 255, 255, .12); }
+.kn-btn:disabled { opacity: .4; cursor: not-allowed; }
+.kn-btn.kn-primary {
+  background: linear-gradient(180deg, rgba(240, 212, 147, .26), rgba(213, 169, 90, .16));
+  border-color: rgba(240, 212, 147, .5); color: var(--kn-gold); font-weight: 700;
+}
+.kn-btn.kn-primary:hover { background: linear-gradient(180deg, rgba(240, 212, 147, .36), rgba(213, 169, 90, .22)); }
+.kn-btn.kn-danger { color: #ff9a9a; border-color: rgba(255, 120, 120, .4); }
+.kn-btn.kn-danger:hover { background: rgba(255, 120, 120, .13); }
+#startBtn { width: 100%; }
+
+/* ---- 行情头 ---- */
+.kn-quote { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.kn-name { font-size: 14px; font-weight: 700; }
+.kn-code { font-size: 11px; color: var(--kn-dim); font-weight: 400; margin-left: 4px; }
+.kn-date { font-size: 11.5px; color: var(--kn-dim); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.kn-quote-right { text-align: right; }
+.kn-price { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kn-chg { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.kn-up { color: var(--kn-up); }
+.kn-down { color: var(--kn-down); }
+.kn-flat { color: var(--kn-dim); }
+
+/* ---- 图表 ---- */
+.kn-chart-wrap {
+  position: relative; width: 100%; height: 380px; margin: 4px 0 12px;
+  border-radius: 10px; overflow: hidden;
+  background: rgba(0, 0, 0, .26); border: 1px solid rgba(255, 255, 255, .05);
+}
+#chart { display: block; width: 100%; height: 100%; }
+
+/* ---- 资产 ---- */
+.kn-pos {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+}
+.kn-cell {
+  padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, .035);
+  border: 1px solid rgba(255, 255, 255, .04);
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.kn-cell span { font-size: 10.5px; color: var(--kn-dim); white-space: nowrap; }
+.kn-cell b { font-size: 14.5px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- 操作区 ---- */
+.kn-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.kn-actions .kn-btn { flex: 1 1 0; min-width: 84px; }
+.kn-msg { min-height: 18px; margin: 10px 0 0; font-size: 12.5px; color: var(--kn-up); }
+.kn-msg.good { color: #8fd6a0; }
+
+/* ---- 结算 ---- */
+.kn-result-rate { font-size: 44px; font-weight: 800; text-align: center; margin: 6px 0 14px; font-variant-numeric: tabular-nums; }
+.kn-result-pos { grid-template-columns: repeat(2, 1fr); }
+.kn-result-note { margin: 14px 0 0; font-size: 12.5px; color: var(--kn-dim); text-align: center; line-height: 1.7; }
+.kn-result-note b { color: var(--kn-gold); }
+
+/* ---- 移动端 ---- */
+@media (max-width: 560px) {
+  .kn-app { padding: 0 8px 18px; }
+  .kn-panel { padding: 13px 11px 15px; border-radius: 12px; }
+  .kn-chart-wrap { height: 300px; }
+  .kn-pos { grid-template-columns: repeat(2, 1fr); }
+  .kn-price { font-size: 19px; }
+  .kn-result-rate { font-size: 38px; }
+  .kn-actions .kn-btn { min-width: 72px; font-size: 12.5px; padding: 0 8px; }
+  .kn-title { font-size: 14.5px; }
+}
+@media (max-width: 380px) {
+  .kn-chart-wrap { height: 260px; }
+  .kn-cell b { font-size: 13.5px; }
+}

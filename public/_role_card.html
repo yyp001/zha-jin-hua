@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Role Card Renderer</title>
+<style>html,body{margin:0;background:#e8e8e8;overflow:hidden}canvas{display:block}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/meshopt_decoder.js"></script>
+<script src="vendor/GLTFLoader.umd.js"></script>
+<script>
+/* 角色卡渲染器：与 public/img/role_*.webp 既有风格对齐
+   —— A-pose、浅灰底 #e8e8e8、正面平视。
+   shot=bust（默认）：胸像 512×512，人物上半身占满画面 —— 卡片在选择器里只有 62px 宽，
+                       全身像会把脸压到几个像素，认不出谁是谁；
+   shot=full        ：全身像 512×512，人物占画面高 80%（旧版规格，留作备份）。
+   shot=close       ：注册浮层用的 600×402（3:2）头肩特写 —— 注册卡按 3:2 铺满、
+                       两列布局放大到约 150px 宽，五官/领带/夹克纹理要可辨。
+                       可见高度 0.50m、中心 y=1.62（头顶留白约 10%），与既有
+                       role_*_close.webp 的构图一致。
+   用法：?roles=a,b,c&shot=bust  → 逐个加载，window.renderRole(i) 返回 PNG dataURL。 */
+const SHOT = new URLSearchParams(location.search).get('shot') || 'bust';
+const SIZE = 512;
+const CLOSE_W = 600, CLOSE_H = 402;
+const CW = SHOT === 'close' ? CLOSE_W : SIZE;
+const CH = SHOT === 'close' ? CLOSE_H : SIZE;
+const canvas = document.getElementById('c');
+canvas.width = CW; canvas.height = CH;
+canvas.style.width = CW + 'px'; canvas.style.height = CH + 'px';
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(CW, CH, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xe8e8e8);
+
+const key = new THREE.DirectionalLight(0xffffff, 2.1); key.position.set(1.2, 2.4, 2.6);
+const fill = new THREE.DirectionalLight(0xdfe8ff, 0.85); fill.position.set(-2.2, 1.0, 1.4);
+const rim = new THREE.DirectionalLight(0xffffff, 0.9); rim.position.set(-0.4, 2.2, -2.4);
+const amb = new THREE.AmbientLight(0xffffff, 0.55);
+scene.add(key, fill, rim, amb);
+
+const TARGET_H = 1.8;   // 归一化后人物脚底 y=0、头顶 y=1.8
+const camera = new THREE.PerspectiveCamera(35, CW / CH, 0.1, 100);
+const vFov = 35 * Math.PI / 180;
+(function applyShot() {
+  if (SHOT === 'full') {
+    const dist = (TARGET_H / 0.80) / (2 * Math.tan(vFov / 2));   // 人物占画面高 80%
+    camera.position.set(0, TARGET_H * 0.5, dist);
+    camera.lookAt(0, TARGET_H * 0.5, 0);
+  } else if (SHOT === 'close') {
+    // 注册卡头肩特写：可见高度 0.50m，中心 y=1.62 → 画面覆盖 y∈[1.37, 1.87]
+    const VIS = 0.50, CY = 1.62;
+    const dist = VIS / (2 * Math.tan(vFov / 2));
+    camera.position.set(0, CY, dist);
+    camera.lookAt(0, CY, 0);
+  } else {
+    // 胸像：可见高度 0.70m，中心 y=1.47 → 画面覆盖 y∈[1.12, 1.82]，头顶留 0.02m 余量
+    const VIS = 0.70, CY = 1.47;
+    const dist = VIS / (2 * Math.tan(vFov / 2));
+    camera.position.set(0, CY, dist);
+    camera.lookAt(0, CY, 0);
+  }
+  camera.updateMatrixWorld(true);
+})();
+
+const loader = new window.GLTFLoader();
+if (window.MeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder);
+const holder = new THREE.Group();
+scene.add(holder);
+
+function normalize(root) {
+  root.rotation.y = Math.PI / 2;      // Rocketbox 正面朝 -X，转到 +Z 正对相机
+  const pivot = new THREE.Group();
+  pivot.add(root);
+  pivot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(pivot);
+  const size = box.getSize(new THREE.Vector3());
+  const c = box.getCenter(new THREE.Vector3());
+  const s = size.y > 1e-6 ? (TARGET_H / size.y) : 1;
+  pivot.scale.setScalar(s);
+  pivot.position.set(-c.x * s, -box.min.y * s, -c.z * s);
+  pivot.updateMatrixWorld(true);
+  return pivot;
+}
+
+const ids = (new URLSearchParams(location.search).get('roles') || '').split(',').filter(Boolean);
+// dir：模型所在目录（默认 models/，候选池用 _cand/）；模型文件名约定 <id>_rig.glb
+const DIR = new URLSearchParams(location.search).get('dir') || 'models';
+const objs = [];
+window.__ready = false;
+window.__err = '';
+
+window.renderRole = function (i) {
+  holder.clear();
+  holder.add(objs[i]);
+  renderer.render(scene, camera);
+  return canvas.toDataURL('image/png');
+};
+window.__count = 0;
+
+(async function () {
+  try {
+    for (let i = 0; i < ids.length; i++) {
+      const gltf = await new Promise(function (res, rej) {
+        loader.load(DIR + '/' + ids[i] + (DIR === 'models' ? '_rig' : '') + '.glb', res, undefined, rej);
+      });
+      const root = gltf.scene;
+      root.traverse(function (o) {
+        if (o.isMesh) o.frustumCulled = false;
+        if (o.isSkinnedMesh && o.skeleton) o.skeleton.pose();
+      });
+      objs.push(normalize(root));
+      window.__count = objs.length;
+    }
+    window.__ready = true;
+  } catch (e) {
+    window.__err = String((e && e.message) || e);
+  }
+})();
+</script>
+</body>
+</html>

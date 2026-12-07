@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>动作 & 捏牌验收台</title>
+<style>
+  html,body{margin:0;height:100%;background:#0a1a12;overflow:hidden;font-family:system-ui,"Microsoft YaHei",sans-serif}
+  #scene3d{width:100vw;height:100vh;display:block}
+  #seatLabels{position:absolute;inset:0;pointer-events:none}
+  .seat3d-label{position:absolute;transform:translate(-50%,-50%);color:#fff;font:600 13px/1.2 system-ui;background:rgba(0,0,0,.45);padding:2px 6px;border-radius:6px;white-space:nowrap}
+  #bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;flex-wrap:wrap;justify-content:center;
+       background:rgba(8,16,12,.82);padding:10px 14px;border-radius:14px;backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);max-width:96vw}
+  #bar button{color:#eaeaea;background:#1e3a2c;border:1px solid #3a6b52;border-radius:9px;padding:8px 14px;font-size:13px;cursor:pointer;transition:.15s}
+  #bar button:hover{background:#2c5a41;border-color:#5aa27d}
+  #bar button.on{background:#c9962f;color:#1a1206;border-color:#e8b44f;font-weight:700}
+  #hint{position:fixed;left:14px;top:14px;color:#cfe8d8;font-size:13px;background:rgba(8,16,12,.7);padding:8px 12px;border-radius:10px;line-height:1.6}
+  #hint b{color:#f0c060}
+</style>
+</head>
+<body>
+<canvas id="scene3d"></canvas>
+<div id="seatLabels"></div>
+<div id="hint">动作 & 捏牌验收台 · <b>鼠标拖拽旋转 / 滚轮缩放</b><br>点下方按钮把动作冻结在峰值，观察手指捏牌与牌的联动</div>
+<div id="bar"></div>
+<script src="vendor/three.min.js"></script>
+<script src="vendor/meshopt_decoder.js"></script>
+<script src="vendor/GLTFLoader.umd.js"></script>
+<script src="js/casinoMusic.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/modelLoader.js"></script>
+<script src="js/riggedBody.js"></script>
+<script src="js/characterProvider.js"></script>
+<script src="js/riggedHand.js"></script>
+<script src="js/scene3d.js"></script>
+<script>
+(function () {
+  function card(r,s){return {rank:r,suit:s};}
+  var players = [
+    { id:'p1', name:'阳哥', role:'yang', chips:200, hand:[card(14,'spade'),card(13,'heart'),card(10,'club')], looked:true, folded:false, isTurn:true, isDealer:false },
+    { id:'p2', name:'岳哥', role:'yue', chips:160, hand:[card(9,'diamond'),card(7,'spade'),card(5,'heart')], looked:true, folded:false, isTurn:false, isDealer:false },
+    { id:'p3', name:'樊哥', role:'fan', chips:120, hand:[card(2,'club'),card(3,'diamond'),card(5,'spade')], looked:true, folded:false, isTurn:false, isDealer:true },
+  ];
+  var state = { phase:'playing', pot:30, turnId:'p1', players:players };
+  var ACTS = [
+    ['idle','静止'],['look','看牌·捏'],['compare','比牌·亮'],['bet','下注·推'],
+    ['call','跟注'],['allin','全下'],['fold','弃牌·推离'],['deal','发牌'],
+    ['win','庆祝'],['stretch','伸懒腰'],['dance','跳舞'],
+    ['wave','挥手'],['thumbsup','点赞'],['nod','点头'],['headshake','摇头'],
+    ['clap','鼓掌'],['point','指手'],['shrug','耸肩'],['facepalm','捂脸'],['bow','鞠躬'],
+    ['laugh','大笑'],['angry','生气'],['think','思考']
+  ];
+  window.Scene3D.init();
+  window.Scene3D.render(state);
+  window.Scene3D.deal(state);
+  window.Scene3D.render(state);
+  // 用默认全景机位（能看到整桌），不贴近单人——避免穿过桌面背对牌桌的黑屏视角。
+
+  var bar = document.getElementById('bar');
+  var cur = 'idle';
+  ACTS.forEach(function(a){
+    var b = document.createElement('button');
+    b.textContent = a[1]; b.dataset.k = a[0];
+    if (a[0] === 'idle') b.className = 'on';
+    b.onclick = function(){
+      document.querySelectorAll('#bar button').forEach(function(x){x.classList.remove('on');});
+      b.classList.add('on'); cur = a[0];
+      window.Scene3D.stopDance();
+      window.Scene3D.freezeAction(null, null, null);
+      if (a[0] === 'dance') { window.Scene3D.dance('p1'); }
+      else if (a[0] !== 'idle') {
+        // 社交动作/表情：playEmote 设表情通道，freezeAction 冻结骨骼峰值便于观察
+        var cat = (window.Scene3D.emoteCatalog ? window.Scene3D.emoteCatalog() : []).some(function(e){return e.kind===a[0];});
+        if (cat) window.Scene3D.playEmote('p1', a[0], 6000);
+        window.Scene3D.freezeAction('p1', a[0], 1);
+      }
+    };
+    bar.appendChild(b);
+  });
+  // 等模型加载完再定格首帧
+  var iv = setInterval(function(){
+    var d = window.Scene3D.debug();
+    if (d.provider && (d.provider.officialRiggedCount >= 8 || d.provider.digitalCount > 0)){
+      clearInterval(iv); window.__ready = true; window.Scene3D.freezeAction(null, null, null);
+    }
+  }, 250);
+})();
+</script>
+</body>
+</html>

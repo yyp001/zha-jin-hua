@@ -1,0 +1,23 @@
+node_modules/
+npm-debug.log*
+*.log
+.workbuddy/
+.DS_Store
+tools/
+
+# 生图原始素材与抠图中转（体积大，不入库）
+work/
+
+# 视觉回归临时产物（截图 / 生成的验证页面 / 3D 验收截图）
+.tmp*
+.shots/
+
+# 发布工具的本地元数据（含开发机路径，不入库）
+.wbapp_*.genie
+
+# 账户数据库（运行时生成，不入库）
+data/
+
+# Python 缓存
+__pycache__/
+*.pyc

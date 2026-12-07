@@ -1,0 +1,10 @@
+# Railway / Nixpacks 构建配置
+# 公共 JS 产物已提交在 public/js/，部署时无需重新构建，直接安装依赖并启动。
+[phases.setup]
+nixPkgs = ["nodejs_20"]
+
+[phases.install]
+cmds = ["npm ci --omit=dev"]
+
+[start]
+cmd = "npm start"

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>K线训练营 · 模拟交易</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230e1512'/%3E%3Ctext x='32' y='45' font-size='34' text-anchor='middle' fill='%23ef5350'%3E%E2%86%97%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="css/kline.css" />
+</head>
+<body>
+<div class="kn-app">
+
+  <header class="kn-top">
+    <button type="button" id="backBtn" class="kn-back">← 返回</button>
+    <div class="kn-title">📈 K线训练营</div>
+    <div class="kn-chips">欢乐分 <b id="myChips">—</b></div>
+  </header>
+
+  <!-- ============ ① 兑换本金 ============ -->
+  <section id="phaseSelect" class="kn-panel">
+    <h2 class="kn-h2">选择兑换本金</h2>
+    <p class="kn-hint">
+      <b>1 欢乐分 = 100 本金</b>。训练结束后，剩余本金按「每 100 本金折 1 欢乐分」返还，
+      盈亏都体现在返还的欢乐分里。
+    </p>
+    <div class="kn-quick" id="quickChips">
+      <button type="button" data-v="5">5 分</button>
+      <button type="button" data-v="10">10 分</button>
+      <button type="button" data-v="20">20 分</button>
+      <button type="button" data-v="50">50 分</button>
+    </div>
+    <label class="kn-label" for="chipsInput">兑换欢乐分（1–200）</label>
+    <input id="chipsInput" class="kn-input" type="number" min="1" max="200" step="1" value="10" inputmode="numeric" />
+    <div class="kn-convert">本金 <b id="capitalPreview">1000</b></div>
+    <button type="button" id="startBtn" class="kn-btn kn-primary">开始训练</button>
+    <p id="selectMsg" class="kn-msg"></p>
+    <p class="kn-rule">
+      规则：逐根推进日K；买入按当前收盘价成交，<b>T+1</b>（当日买入次日才能卖）；
+      结算按「现金 + 持仓市值」折算欢乐分。单局 30 分钟未结算将自动结算。
+    </p>
+  </section>
+
+  <!-- ============ ② 交易 ============ -->
+  <section id="phaseTrade" class="kn-panel hidden">
+    <div class="kn-quote">
+      <div class="kn-quote-left">
+        <div class="kn-name">A股训练标的 <span class="kn-code">SIM</span></div>
+        <div class="kn-date" id="barDate">—</div>
+      </div>
+      <div class="kn-quote-right">
+        <div class="kn-price" id="curPrice">—</div>
+        <div class="kn-chg" id="curChg">—</div>
+      </div>
+    </div>
+
+    <div class="kn-chart-wrap">
+      <canvas id="chart"></canvas>
+    </div>
+
+    <div class="kn-pos">
+      <div class="kn-cell"><span>总资产</span><b id="assets">—</b></div>
+      <div class="kn-cell"><span>现金</span><b id="cash">—</b></div>
+      <div class="kn-cell"><span>持仓市值</span><b id="holdVal">—</b></div>
+      <div class="kn-cell"><span>持仓 / 成本</span><b id="holdInfo">0 / —</b></div>
+      <div class="kn-cell"><span>浮动盈亏</span><b id="profit">0</b></div>
+      <div class="kn-cell"><span>收益率</span><b id="retPct">0%</b></div>
+    </div>
+
+    <div class="kn-actions">
+      <button type="button" class="kn-btn" data-act="buy" data-ratio="0.5">买入半仓</button>
+      <button type="button" class="kn-btn" data-act="buy" data-ratio="1">买入全仓</button>
+      <button type="button" class="kn-btn" data-act="sell" data-ratio="0.5">卖出半仓</button>
+      <button type="button" class="kn-btn" data-act="sell" data-ratio="1">清仓</button>
+    </div>
+    <div class="kn-actions">
+      <button type="button" id="nextBtn" class="kn-btn kn-primary">下一根 ▶</button>
+      <button type="button" id="autoBtn" class="kn-btn">自动播放</button>
+      <button type="button" id="finishBtn" class="kn-btn kn-danger">结算</button>
+    </div>
+    <p id="tradeMsg" class="kn-msg"></p>
+  </section>
+
+  <!-- ============ ③ 结算 ============ -->
+  <section id="phaseResult" class="kn-panel hidden">
+    <h2 class="kn-h2">本局结算</h2>
+    <div class="kn-result-rate" id="resRate">0%</div>
+    <div class="kn-pos kn-result-pos">
+      <div class="kn-cell"><span>兑换</span><b id="resIn">—</b></div>
+      <div class="kn-cell"><span>最终资产</span><b id="resAssets">—</b></div>
+      <div class="kn-cell"><span>盈亏</span><b id="resProfit">—</b></div>
+      <div class="kn-cell"><span>返还欢乐分</span><b id="resRefund">—</b></div>
+    </div>
+    <p class="kn-result-note" id="resNote"></p>
+    <div class="kn-actions">
+      <button type="button" id="againBtn" class="kn-btn kn-primary">再来一局</button>
+      <button type="button" id="backLobbyBtn" class="kn-btn">返回首页</button>
+    </div>
+  </section>
+
+</div>
+<script src="js/kline.js"></script>
+</body>
+</html>

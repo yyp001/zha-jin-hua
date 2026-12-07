@@ -1,0 +1,764 @@
+'use strict';
+/**
+ * 钻石交易所 · 服务端撮合引擎
+ * ============================================================
+ * 设计目标：单只钻石股（DIAMOND），完整参照 A 股交易规则，由全体玩家 +
+ * 2000 个 AI 散户机器人的真实挂单共同撮合驱动股价。
+ *
+ * 规则（用户确认过的口径）：
+ *   - 单只股票，价格由订单簿撮合驱动，无外部报价。
+ *   - 涨跌停 ±20%：上/下限 = 前收盘价 ×(1±20%)，四舍五入到最小变动单位 0.01。
+ *   - T+1：当日买入当日不可卖，次日（下一个交易日开盘）解冻。
+ *   - 集合竞价（收盘前 1 分钟）：最大成交量原则，价格优先、时间优先；
+ *     并列时先取「买卖未成交量最小」，再取「距前收盘价最近」。
+ *   - 连续竞价（14 分钟）：价格优先、时间优先，成交价取先挂单方的申报价格。
+ *   - 时间轴：连续竞价 14 分钟 → 集合竞价 1 分钟（合计「一天」15 分钟）
+ *             → 休盘 5 分钟 → 次日。完整周期 20 分钟。
+ *
+ * 工程约束：
+ *   - 纯逻辑，不碰 db / 网络；时钟 now() 与随机 rng() 可注入，便于确定性单测。
+ *   - 整份 state 可序列化到 data/exchange-state.json（旁挂文件，跨所有 db 后端一致），
+ *     2000 个机器人状态随整份状态完整持久化。
+ *   - 玩家积分与交易筹码的兑换（入金/出金）由 server 层原子对接 db，引擎只管内部账本。
+ */
+const fs = require('fs');
+const path = require('path');
+const strategies = require('./exchange-strategies');
+
+// ---------- 常量 ----------
+const SYMBOL = 'DIAMOND';
+const NAME = '钻石股';
+const TICK = 0.01;                       // 最小变动单位
+const INIT_PRICE = 10.00;                // 初始价（机器人 200 积分 ≈ 20 股，量纲合适）
+const LIMIT_PCT = 0.20;                  // 涨跌停幅度
+const BOT_COUNT = 2000;                  // AI 散户数量
+const BOT_INIT_CASH = 200;               // 每个机器人 200 积分
+const CONTINUOUS_MS = 14 * 60 * 1000;    // 连续竞价 14 分钟
+const CALL_MS = 60 * 1000;               // 集合竞价 1 分钟
+const BREAK_MS = 5 * 60 * 1000;          // 休盘 5 分钟
+const DAY_MS = CONTINUOUS_MS + CALL_MS;  // 交易日 15 分钟
+const CYCLE_MS = DAY_MS + BREAK_MS;      // 完整周期 20 分钟
+const DECISION_MIN_MS = 18000;           // 机器人决策最小间隔
+const DECISION_JITTER_MS = 26000;        // 机器人决策随机抖动（18~44 秒）
+const MAX_ORDERS_PER_OWNER = 2;          // 每个账户最多活跃挂单
+const MAX_BOOK = 20000;                  // 订单簿总量上限
+const MAX_SERIES = 300;                  // 分时序列保留点数
+const MAX_CANDLES = 120;                 // 日 K 保留根数
+const MAX_TRADES = 500;                  // 成交明细保留条数
+const PERSIST_MS = 5000;                 // 落盘节流
+const WARMUP_POINTS = 80;                // 预热历史点数（让策略一开局就有指标）
+
+const PHASE = { CONTINUOUS: 'continuous', CALL: 'call', BREAK: 'break' };
+
+// ---------- 工具 ----------
+function mulberry32(a) {
+  let t = a >>> 0;
+  return function () {
+    t = (t + 0x6D2B79F5) >>> 0;
+    let x = t;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function roundPrice(p) {
+  const n = Math.round((Number(p) || 0) / TICK) * TICK;
+  return Math.round(n * 100) / 100;
+}
+function clamp(x, lo, hi) { return Math.max(lo, Math.min(hi, x)); }
+function seedFrom(id) {
+  let h = 2166136261;
+  const s = String(id);
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+// ---------- 账户账本 ----------
+function makeAccount(id, type, name, opts) {
+  opts = opts || {};
+  return {
+    id: String(id),
+    type,                       // 'player' | 'bot'
+    name: String(name || id),
+    strategy: opts.strategy || null,
+    params: opts.params || null,
+    seed: opts.seed != null ? opts.seed : seedFrom(id),
+    cash: Math.max(0, Number(opts.cash) || 0),
+    reservedCash: 0,            // 买单冻结资金
+    position: Math.max(0, Math.floor(Number(opts.position) || 0)),
+    reservedQty: 0,             // 卖单冻结股数（仍计入 position）
+    todayBought: 0,             // 当日买入（T+1 不可卖）
+    avgCost: Number(opts.avgCost) || 0,
+    realized: 0,
+    aggr: opts.aggr != null ? opts.aggr : 0.5,  // 机器人挂单激进度 0~1（1=吃单，0=被动挂单）
+    nextDecisionAt: opts.nextDecisionAt || 0,
+  };
+}
+// 可卖股数：持仓 - 当日买入 - 已冻结挂卖
+function sellable(a) { return Math.max(0, a.position - a.todayBought - a.reservedQty); }
+// 总资产：现金 + 冻结资金 + 全部持仓市值（reservedQty 仍在 position 内，不重复计）
+function totalAsset(a, last) {
+  return a.cash + a.reservedCash + a.position * last;
+}
+
+// ---------- 引擎 ----------
+function createExchangeEngine(options) {
+  options = options || {};
+  const DATA_DIR = options.dataDir
+    ? path.resolve(options.dataDir)
+    : (process.env.ZJH_EXCHANGE_DIR ? path.resolve(process.env.ZJH_EXCHANGE_DIR) : path.join(__dirname, 'data'));
+  const STATE_FILE = path.join(DATA_DIR, 'exchange-state.json');
+  const now = typeof options.now === 'function' ? options.now : Date.now;
+  const rng = typeof options.rng === 'function' ? options.rng : Math.random;
+  const AUTO_PERSIST = options.autoPersist !== false;
+  // 可用 options 覆盖的市场行为参数（便于调优与确定性测试）
+  // 默认值经多种子扫描调优：日内价格温和震荡（振幅约 3%），不单边封板、成交活跃。
+  const TARGET_BASE = Number(options.targetBase) || 0.5;          // 目标仓位基准
+  const INIT_HOLD_RATIO = options.initHoldRatio != null ? options.initHoldRatio : 0.85; // 初始持筹机器人比例
+  const COST_DEV_W = options.costDevWeight != null ? options.costDevWeight : 6;       // 获利了结权重
+
+  let state = null;
+  let lastSaveAt = 0;
+  let orderSeq = 1;
+
+  // ---- 初始化 ----
+  function warmupSeries(r) {
+    const out = [];
+    let p = INIT_PRICE;
+    const t0 = now() - WARMUP_POINTS * 1000;
+    for (let i = 0; i < WARMUP_POINTS; i++) {
+      // 围绕中枢均值回归的震荡，不制造单边上涨偏差（否则趋势策略开局全体看多）
+      const pull = (INIT_PRICE - p) * 0.15;
+      p = roundPrice(clamp(p + pull + p * (r() - 0.5) * 0.016, INIT_PRICE * 0.88, INIT_PRICE * 1.12));
+      const h = roundPrice(p * (1 + r() * 0.004));
+      const l = roundPrice(p * (1 - r() * 0.004));
+      out.push({ t: t0 + i * 1000, p, h, l, v: Math.floor(r() * 400) + 20 });
+    }
+    return out;
+  }
+
+  function freshState() {
+    const t0 = now();
+    const s = {
+      version: 1,
+      symbol: SYMBOL, name: NAME, tick: TICK,
+      initPrice: INIT_PRICE, limitPct: LIMIT_PCT,
+      lastPrice: INIT_PRICE,
+      prevClose: INIT_PRICE,
+      open: INIT_PRICE, high: INIT_PRICE, low: INIT_PRICE,
+      day: 1,
+      phase: PHASE.CONTINUOUS,
+      phaseEndAt: t0 + CONTINUOUS_MS,
+      cycleStartAt: t0,
+      dayVolumeStart: 0,
+      series: warmupSeries(rng),
+      candles: [],
+      buys: [], sells: [],
+      trades: [],
+      accounts: {},
+      playerIds: [], botIds: [],
+      stats: { totalVolume: 0, totalTurnover: 0, tradeCount: 0 },
+      callResult: null,
+      pendingClose: null,
+    };
+
+    const keys = strategies.keys();
+    const seedBase = seedFrom('exchange-bots');
+    for (let i = 0; i < BOT_COUNT; i++) {
+      const id = 'bot-' + i;
+      const r = mulberry32(seedBase ^ ((i * 2654435761) >>> 0));
+      const strategy = keys[Math.floor(r() * keys.length)];
+      const params = strategies.defaultParams(strategy, i + 1);
+      // 相当比例机器人初始持筹，保证开市有充足买卖双方（供给与资金匹配，避免净买压）
+      const wantPos = r() < INIT_HOLD_RATIO ? Math.floor(r() * 14) + 1 : 0;
+      const cost = wantPos * INIT_PRICE;
+      const a = makeAccount(id, 'bot', '散户#' + String(i + 1).padStart(4, '0'), {
+        strategy, params, seed: i + 1,
+        cash: roundPrice(BOT_INIT_CASH - cost),
+        position: wantPos,
+        avgCost: wantPos ? INIT_PRICE : 0,
+        aggr: r(),                          // 激进/被动风格混合，避免全体净买导致封板锁死
+        nextDecisionAt: t0 + Math.floor(r() * DECISION_JITTER_MS),
+      });
+      s.accounts[id] = a;
+      s.botIds.push(id);
+    }
+    return s;
+  }
+
+  function loadState() {
+    try {
+      if (!fs.existsSync(STATE_FILE)) return null;
+      const o = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
+      if (!o || o.version !== 1 || !o.accounts) return null;
+      return o;
+    } catch (e) { return null; }
+  }
+
+  function save() {
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = STATE_FILE + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(state));
+      fs.renameSync(tmp, STATE_FILE);
+      lastSaveAt = now();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  }
+
+  function ensureState() {
+    if (!state) state = loadState() || freshState();
+    let max = 0;
+    for (const o of state.buys.concat(state.sells)) {
+      const n = Number(String(o.id).replace(/^o/, ''));
+      if (n > max) max = n;
+    }
+    orderSeq = Math.max(orderSeq, max + 1);
+    return state;
+  }
+
+  // ---- 行情辅助 ----
+  function limits() {
+    return {
+      up: roundPrice(state.prevClose * (1 + LIMIT_PCT)),
+      down: roundPrice(state.prevClose * (1 - LIMIT_PCT)),
+    };
+  }
+  function ctxBase() {
+    const ser = state.series;
+    const closes = ser.map((p) => p.p);
+    const highs = ser.map((p) => (p.h != null ? p.h : p.p));
+    const lows = ser.map((p) => (p.l != null ? p.l : p.p));
+    const vols = ser.map((p) => p.v || 0);
+    const base = strategies.indicators(closes, highs, lows, vols);
+    const lim = limits();
+    base.limitUp = lim.up;
+    base.limitDown = lim.down;
+    base.price = state.lastPrice;
+    return base;
+  }
+
+  // ---- 撮合：连续竞价 / 集合竞价共用 ----
+  // 结算一笔成交。buyOrder/sellOrder 为限价单对象，price 为成交价，qty 为成交量。
+  function execTrade(buyOrder, sellOrder, price, qty) {
+    const b = state.accounts[buyOrder.owner];
+    const s = state.accounts[sellOrder.owner];
+    if (!b || !s || qty <= 0) return false;
+    const frozen = roundPrice(buyOrder.price * qty);   // 该买单本次冻结的资金
+    const paid = roundPrice(price * qty);              // 实际成交额
+    const refund = roundPrice(Math.max(0, frozen - paid)); // 限价 > 成交价时退还
+    if (b.reservedCash + 1e-6 < frozen) return false;
+    // 卖单在挂单时已把 qty 计入 reservedQty，撮合时校验「冻结量是否还在」，
+    // 不能再用 sellable()（它已扣除冻结，会二次扣减导致永成交不了）。
+    if (s.reservedQty + 1e-6 < qty) return false;
+    // 买方
+    b.reservedCash = roundPrice(Math.max(0, b.reservedCash - frozen));
+    b.cash = roundPrice(b.cash + refund);
+    const oldPos = b.position;
+    b.position = oldPos + qty;
+    b.todayBought += qty;
+    b.avgCost = b.position > 0
+      ? roundPrice((b.avgCost * oldPos + paid) / b.position)
+      : 0;
+    // 卖方
+    s.reservedQty -= qty;
+    s.position -= qty;
+    s.cash = roundPrice(s.cash + paid);
+    s.realized = roundPrice(s.realized + (price - (s.avgCost || price)) * qty);
+    // 行情
+    state.lastPrice = roundPrice(price);
+    if (price > state.high) state.high = roundPrice(price);
+    if (price < state.low) state.low = roundPrice(price);
+    state.stats.totalVolume += qty;
+    state.stats.totalTurnover = roundPrice(state.stats.totalTurnover + paid);
+    state.stats.tradeCount++;
+    state.trades.push({
+      t: now(), price: roundPrice(price), qty,
+      buyer: b.id, seller: s.id, phase: state.phase,
+    });
+    if (state.trades.length > MAX_TRADES) state.trades.splice(0, state.trades.length - MAX_TRADES);
+    return true;
+  }
+
+  function releaseOrder(o) {
+    const a = state.accounts[o.owner];
+    if (!a) return;
+    const rem = o.qty - o.filled;
+    if (o.side === 'buy') {
+      // 撤单/收盘失效：把未成交部分冻结的资金退还到可用现金，否则玩家的钱会凭空消失。
+      const refund = roundPrice(o.price * rem);
+      a.reservedCash = roundPrice(Math.max(0, a.reservedCash - refund));
+      a.cash = roundPrice(a.cash + refund);
+    } else {
+      a.reservedQty = Math.max(0, a.reservedQty - rem);
+    }
+    o.filled = o.qty; // 标记结束
+  }
+
+  // 时间优先比较器：优先用申报序号 seq，兼容旧状态（无 seq 时退回 ts）
+  function timeOrder(a, b) {
+    const as = a.seq != null ? a.seq : a.ts;
+    const bs = b.seq != null ? b.seq : b.ts;
+    return as - bs;
+  }
+  function matchContinuous() {
+    state.buys.sort((a, b) => (b.price - a.price) || timeOrder(a, b));
+    state.sells.sort((a, b) => (a.price - b.price) || timeOrder(a, b));
+    let guard = 0;
+    while (state.buys.length && state.sells.length && guard++ < MAX_BOOK) {
+      const b = state.buys[0];
+      const s = state.sells[0];
+      if (b.price < s.price) break;
+      if ((b.qty - b.filled) <= 0) { state.buys.shift(); continue; }
+      if ((s.qty - s.filled) <= 0) { state.sells.shift(); continue; }
+      // 成交价取先挂单方的申报价格（价格优先、时间优先）
+      // 用严格的 seq（申报序号）判先后，避免同一毫秒 ts 相同导致误判。
+      const bSeq = b.seq != null ? b.seq : b.ts;
+      const sSeq = s.seq != null ? s.seq : s.ts;
+      const price = bSeq < sSeq ? b.price : s.price;
+      const qty = Math.min(b.qty - b.filled, s.qty - s.filled);
+      const ok = execTrade(b, s, price, qty);
+      if (!ok) { // 任一方账本不满足，撤掉问题单
+        const bb = state.accounts[b.owner];
+        const ss = state.accounts[s.owner];
+        if (!bb || bb.reservedCash + 1e-6 < b.price * (b.qty - b.filled)) { releaseOrder(b); state.buys.shift(); }
+        else if (!ss || ss.reservedQty + 1e-6 < (s.qty - s.filled)) { releaseOrder(s); state.sells.shift(); }
+        else { state.buys.shift(); state.sells.shift(); }
+        continue;
+      }
+      b.filled += qty;
+      s.filled += qty;
+      if (b.filled >= b.qty) state.buys.shift();
+      if (s.filled >= s.qty) state.sells.shift();
+    }
+  }
+
+  function runCallAuction() {
+    const buys = state.buys.filter((o) => o.qty - o.filled > 0);
+    const sells = state.sells.filter((o) => o.qty - o.filled > 0);
+    const lim = limits();
+    buys.forEach((o) => { o.price = clamp(o.price, lim.down, lim.up); });
+    sells.forEach((o) => { o.price = clamp(o.price, lim.down, lim.up); });
+    // 候选价格 = 所有有效申报价（去重）
+    const candidates = Array.from(new Set(
+      buys.concat(sells).map((o) => roundPrice(o.price))
+    )).sort((a, b) => a - b);
+    let best = null;
+    for (const p of candidates) {
+      const bv = buys.reduce((sum, o) => sum + (o.price >= p ? (o.qty - o.filled) : 0), 0);
+      const sv = sells.reduce((sum, o) => sum + (o.price <= p ? (o.qty - o.filled) : 0), 0);
+      const matched = Math.min(bv, sv);
+      const unmatched = Math.abs(bv - sv);
+      const dist = Math.abs(p - state.prevClose);
+      if (!best ||
+          matched > best.matched ||
+          (matched === best.matched && unmatched < best.unmatched) ||
+          (matched === best.matched && unmatched === best.unmatched && dist < best.dist) ||
+          (matched === best.matched && unmatched === best.unmatched && dist === best.dist && p < best.price)) {
+        best = { price: p, matched, unmatched, dist };
+      }
+    }
+    let closePrice = state.lastPrice;
+    if (best && best.matched > 0) {
+      closePrice = roundPrice(best.price);
+      // 可参与成交：买单 price>=P，卖单 price<=P；按时间优先逐笔配对
+      const bl = buys.filter((o) => o.price >= closePrice).sort(timeOrder);
+      const sl = sells.filter((o) => o.price <= closePrice).sort(timeOrder);
+      let i = 0, j = 0;
+      while (i < bl.length && j < sl.length) {
+        const b = bl[i], s = sl[j];
+        const qty = Math.min(b.qty - b.filled, s.qty - s.filled);
+        if (qty <= 0) { if (b.qty - b.filled <= 0) i++; else j++; continue; }
+        execTrade(b, s, closePrice, qty);
+        b.filled += qty; s.filled += qty;
+        if (b.filled >= b.qty) i++;
+        if (s.filled >= s.qty) j++;
+      }
+    }
+    // 收盘价确定后，撤销全部未成交申报并释放冻结
+    for (const o of state.buys.concat(state.sells)) if (o.qty - o.filled > 0) releaseOrder(o);
+    state.buys = [];
+    state.sells = [];
+    return { price: roundPrice(closePrice), matched: best ? best.matched : 0, candidates: candidates.length, at: now() };
+  }
+
+  // ---- 阶段推进 ----
+  function closeCurrentDay(callResult) {
+    // 生成当日日 K
+    const close = roundPrice(callResult && callResult.matched > 0 ? callResult.price : state.lastPrice);
+    state.candles.push({
+      d: state.day,
+      o: state.open,
+      h: roundPrice(Math.max(state.high, close)),
+      l: roundPrice(Math.min(state.low, close)),
+      c: close,
+      v: state.stats.totalVolume - state.dayVolumeStart,
+    });
+    if (state.candles.length > MAX_CANDLES) state.candles.splice(0, state.candles.length - MAX_CANDLES);
+    state.pendingClose = close;
+  }
+
+  function openNewDay() {
+    state.day += 1;
+    const close = state.pendingClose != null ? state.pendingClose : state.lastPrice;
+    state.prevClose = roundPrice(close);
+    state.lastPrice = state.prevClose;
+    state.open = state.prevClose;
+    state.high = state.prevClose;
+    state.low = state.prevClose;
+    state.dayVolumeStart = state.stats.totalVolume;
+    // T+1 解冻：昨日买入今日可卖
+    for (const id of state.playerIds.concat(state.botIds)) {
+      const a = state.accounts[id];
+      if (a) a.todayBought = 0;
+    }
+    state.pendingClose = null;
+  }
+
+  function advancePhase() {
+    if (state.phase === PHASE.CONTINUOUS) {
+      state.phase = PHASE.CALL;
+      state.phaseEndAt = state.phaseEndAt + CALL_MS;
+    } else if (state.phase === PHASE.CALL) {
+      const r = runCallAuction();
+      state.callResult = r;
+      closeCurrentDay(r);
+      state.phase = PHASE.BREAK;
+      state.phaseEndAt = state.phaseEndAt + BREAK_MS;
+    } else { // BREAK 结束 → 新一天
+      openNewDay();
+      state.phase = PHASE.CONTINUOUS;
+      state.phaseEndAt = state.phaseEndAt + CONTINUOUS_MS;
+    }
+  }
+
+  // ---- 机器人决策 ----
+  function placeOrder(owner, side, price, qty, reason) {
+    const a = state.accounts[owner];
+    if (!a || !Number.isFinite(price) || !Number.isFinite(qty) || qty < 1) return false;
+    const lim = limits();
+    price = roundPrice(clamp(price, lim.down, lim.up));
+    qty = Math.floor(qty);
+    const book = side === 'buy' ? state.buys : state.sells;
+    // 每账户活跃挂单上限：撤掉最旧的
+    const own = book.filter((o) => o.owner === owner && o.qty - o.filled > 0);
+    while (own.length >= MAX_ORDERS_PER_OWNER) {
+      const old = own.shift();
+      releaseOrder(old);
+    }
+    if (side === 'buy') {
+      const need = roundPrice(price * qty);
+      if (a.cash + 1e-6 < need) return false;
+      a.cash = roundPrice(Math.max(0, a.cash - need));
+      a.reservedCash = roundPrice(a.reservedCash + need);
+    } else {
+      if (sellable(a) < qty) return false;
+      a.reservedQty += qty;
+    }
+    const seq = orderSeq++;
+    book.push({
+      id: 'o' + seq, seq, owner, side, price, qty, filled: 0,
+      ts: now(), reason: reason || 'bot',
+    });
+    return true;
+  }
+
+  function botDecide(t) {
+    const base = ctxBase();
+    const lim = limits();
+    for (const id of state.botIds) {
+      const a = state.accounts[id];
+      if (!a || a.nextDecisionAt > t) continue;
+      a.nextDecisionAt = t + DECISION_MIN_MS + Math.floor(rng() * DECISION_JITTER_MS);
+      const r = mulberry32((a.seed || seedFrom(id)) ^ (state.day * 7919) ^ (Math.floor(t / 1000) * 104729));
+      // 注入账户专属字段（浅拷贝，避免污染共享 ctx）
+      const ctx = Object.assign({}, base, {
+        position: a.position, cash: a.cash, day: state.day,
+        limitUp: lim.up, limitDown: lim.down, price: state.lastPrice,
+      });
+      let sig = 0;
+      try { sig = strategies.signal(a.strategy, ctx, a.params); } catch (e) { sig = 0; }
+      if (!Number.isFinite(sig)) continue;
+
+      // ---- 目标仓位再平衡 ----
+      // 机器人按信号设定「目标持仓比例」，仓位到位就停手，不会无条件追买。
+      // 这样买卖力量天然均衡，避免 T+1 下全员买入→当日锁定→卖压枯竭→单边封板。
+      const myAsset = totalAsset(a, state.lastPrice);
+      if (myAsset <= 0) continue;
+      const curPos = (a.position * state.lastPrice) / myAsset;
+      // 价格高于自己成本 → 获利了结意愿（降低目标仓位）；低于成本 → 补仓意愿
+      const costDev = a.avgCost > 0
+        ? clamp((state.lastPrice - a.avgCost) / a.avgCost, -0.25, 0.25)
+        : 0;
+      const targetPos = clamp(TARGET_BASE + sig * 0.45 - costDev * COST_DEV_W, 0.05, 0.95);
+      const gap = targetPos - curPos;
+      const conf = Math.min(1, Math.abs(sig));
+      if (Math.abs(gap) < 0.06) continue;   // 再平衡死区，避免过度交易
+
+      // 激进度 aggr：1=贴近/穿越对手价吃单，0=挂在现价内侧等待被动成交。
+      // 混合两种风格，买卖盘都能在现价两侧提供流动性。
+      const aggr = a.aggr != null ? a.aggr : 0.5;
+      if (gap > 0) {
+        // 需要加仓（买入）
+        let price;
+        if (a.strategy === 'limit_up_chase') price = lim.up;
+        else {
+          const off = (aggr - 0.35) * 0.012 * Math.max(0.3, conf);
+          price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.002));
+        }
+        price = clamp(price, lim.down, lim.up);
+        const spend = Math.min(a.cash, myAsset * gap * 0.6);
+        const qty = Math.floor(spend / Math.max(price, TICK));
+        if (qty >= 1) placeOrder(id, 'buy', price, qty, a.strategy);
+      } else {
+        // 需要减仓（卖出）
+        const off = (0.35 - aggr) * 0.012 * Math.max(0.3, conf);
+        let price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.002));
+        price = clamp(price, lim.down, lim.up);
+        const qty = Math.floor(Math.min(sellable(a), myAsset * (-gap) * 0.6 / Math.max(price, TICK)));
+        if (qty >= 1) placeOrder(id, 'sell', price, qty, a.strategy);
+      }
+    }
+  }
+
+  function recordSeries(t) {
+    const last = state.series[state.series.length - 1];
+    if (last && t - last.t < 1000) return;
+    const since = last ? last.t : t - 1000;
+    let hi = state.lastPrice, lo = state.lastPrice, vol = 0;
+    for (let i = state.trades.length - 1; i >= 0; i--) {
+      const tr = state.trades[i];
+      if (tr.t < since) break;
+      if (tr.price > hi) hi = tr.price;
+      if (tr.price < lo) lo = tr.price;
+      vol += tr.qty;
+    }
+    state.series.push({ t, p: state.lastPrice, h: hi, l: lo, v: vol });
+    if (state.series.length > MAX_SERIES) state.series.splice(0, state.series.length - MAX_SERIES);
+  }
+
+  // ---- 主循环 ----
+  function step(t) {
+    ensureState();
+    if (!Number.isFinite(t)) t = now();
+    let guard = 0;
+    while (t >= state.phaseEndAt && guard++ < 8) advancePhase();
+    if (guard >= 8) state.phaseEndAt = t + CONTINUOUS_MS; // 避免长时间挂机后死循环
+    if (state.phase === PHASE.CONTINUOUS) {
+      botDecide(t);
+      matchContinuous();
+    } else if (state.phase === PHASE.CALL) {
+      botDecide(t);   // 集合竞价期间只收集申报，不撮合
+    }
+    recordSeries(t);
+    if (AUTO_PERSIST && t - lastSaveAt >= PERSIST_MS) save();
+    return phaseInfo(t);
+  }
+
+  function phaseInfo(t) {
+    t = t || now();
+    return {
+      phase: state.phase,
+      day: state.day,
+      phaseEndAt: state.phaseEndAt,
+      remainMs: Math.max(0, state.phaseEndAt - t),
+      phaseLabel: state.phase === PHASE.CONTINUOUS ? '连续竞价'
+        : state.phase === PHASE.CALL ? '集合竞价' : '休盘',
+    };
+  }
+
+  // ---- 玩家接口 ----
+  function getOrCreatePlayer(accountId, nickname) {
+    ensureState();
+    const id = String(accountId);
+    if (!state.accounts[id]) {
+      state.accounts[id] = makeAccount(id, 'player', nickname || id, { cash: 0 });
+      state.playerIds.push(id);
+    } else if (nickname && state.accounts[id].type === 'player') {
+      state.accounts[id].name = String(nickname);
+    }
+    return state.accounts[id];
+  }
+
+  function deposit(accountId, amount, nickname) {
+    const a = getOrCreatePlayer(accountId, nickname);
+    amount = roundPrice(Math.floor(Number(amount)));
+    if (!(amount > 0)) return { ok: false, error: '入金金额必须为正' };
+    a.cash = roundPrice(a.cash + amount);
+    save();
+    return { ok: true, cash: a.cash };
+  }
+
+  function withdraw(accountId, amount) {
+    const a = state && state.accounts[String(accountId)];
+    if (!a || a.type !== 'player') return { ok: false, error: '交易账户不存在' };
+    amount = Math.floor(Number(amount));
+    if (!(amount > 0)) return { ok: false, error: '出金金额必须为正' };
+    if (a.cash + 1e-6 < amount) return { ok: false, error: '可用筹码不足' };
+    a.cash = roundPrice(a.cash - amount);
+    save();
+    return { ok: true, cash: a.cash, amount };
+  }
+
+  function playerOrder(accountId, side, price, qty) {
+    ensureState();
+    const id = String(accountId);
+    if (!state.accounts[id] || state.accounts[id].type !== 'player') {
+      return { ok: false, error: '交易账户不存在，请先入金' };
+    }
+    if (state.phase === PHASE.BREAK) return { ok: false, error: '休盘期间不能下单' };
+    price = roundPrice(Number(price));
+    qty = Math.floor(Number(qty));
+    const lim = limits();
+    if (!(price >= lim.down && price <= lim.up)) {
+      return { ok: false, error: `申报价格须在跌停 ${lim.down} 与涨停 ${lim.up} 之间` };
+    }
+    if (!(qty >= 1)) return { ok: false, error: '数量至少 1 股' };
+    if (side === 'buy' && state.accounts[id].cash + 1e-6 < roundPrice(price * qty)) {
+      return { ok: false, error: '可用筹码不足' };
+    }
+    if (side === 'sell' && sellable(state.accounts[id]) < qty) {
+      return { ok: false, error: '可卖股数不足（T+1 当日买入次日可卖）' };
+    }
+    const ok = placeOrder(id, side, price, qty, 'player');
+    if (!ok) return { ok: false, error: '下单失败' };
+    if (state.phase === PHASE.CONTINUOUS) matchContinuous();
+    save();
+    return { ok: true, price, qty };
+  }
+
+  function cancelOrder(accountId, orderId) {
+    ensureState();
+    const id = String(accountId);
+    const all = state.buys.concat(state.sells);
+    const o = all.find((x) => x.id === orderId && x.owner === id && x.qty - x.filled > 0);
+    if (!o) return { ok: false, error: '委托不存在或已成交' };
+    releaseOrder(o);
+    state.buys = state.buys.filter((x) => x !== o);
+    state.sells = state.sells.filter((x) => x !== o);
+    save();
+    return { ok: true };
+  }
+
+  // ---- 查询 ----
+  function quote() {
+    ensureState();
+    const lim = limits();
+    return {
+      symbol: state.symbol, name: state.name,
+      price: state.lastPrice,
+      prevClose: state.prevClose, open: state.open, high: state.high, low: state.low,
+      chgPct: roundPrice((state.lastPrice / state.prevClose - 1) * 100),
+      limitUp: lim.up, limitDown: lim.down,
+      volume: state.stats.totalVolume,
+      turnover: state.stats.totalTurnover,
+      ...phaseInfo(),
+      series: state.series.slice(-180),
+      candles: state.candles.slice(-60),
+      callResult: state.callResult,
+      ts: now(),
+    };
+  }
+
+  function orderBook(depth) {
+    ensureState();
+    depth = Math.max(1, Math.min(20, Number(depth) || 5));
+    const buys = state.buys.filter((o) => o.qty - o.filled > 0)
+      .sort((a, b) => b.price - a.price).slice(0, depth)
+      .map((o) => ({ price: o.price, qty: o.qty - o.filled }));
+    const sells = state.sells.filter((o) => o.qty - o.filled > 0)
+      .sort((a, b) => a.price - b.price).slice(0, depth)
+      .map((o) => ({ price: o.price, qty: o.qty - o.filled }));
+    return { buys, sells };
+  }
+
+  function portfolio(accountId) {
+    ensureState();
+    // 首次查询（尚未入金）自动建一个空交易账户，返回 0 资产结构而非 null，
+    // 便于前端区分「已登录未入金」与「未登录」，也避免轮询与入金之间的竞态覆盖。
+    const a = getOrCreatePlayer(accountId);
+    if (a.type !== 'player') return null;
+    const last = state.lastPrice;
+    const orders = state.buys.concat(state.sells)
+      .filter((o) => o.owner === String(accountId))
+      .map((o) => ({ id: o.id, side: o.side, price: o.price, qty: o.qty, filled: o.filled, reason: o.reason, ts: o.ts }));
+    const myTrades = state.trades
+      .filter((t) => t.buyer === String(accountId) || t.seller === String(accountId))
+      .slice(-50).reverse();
+    return {
+      cash: a.cash,
+      position: a.position,
+      sellable: sellable(a),
+      todayBought: a.todayBought,
+      avgCost: a.avgCost,
+      marketValue: roundPrice(a.position * last),
+      totalAsset: roundPrice(totalAsset(a, last)),
+      pnl: roundPrice(a.realized + (last - a.avgCost) * a.position),
+      realized: a.realized,
+      orders, trades: myTrades,
+    };
+  }
+
+  function leaderboard(limit) {
+    ensureState();
+    limit = Math.max(1, Math.min(50, Number(limit) || 20));
+    const last = state.lastPrice;
+    const players = state.playerIds.map((id) => {
+      const a = state.accounts[id];
+      return { id, name: a.name, type: 'player', asset: roundPrice(totalAsset(a, last)), cash: a.cash, position: a.position };
+    }).sort((x, y) => y.asset - x.asset).slice(0, limit);
+    const bots = state.botIds.map((id) => {
+      const a = state.accounts[id];
+      return { id, name: a.name, strategy: a.strategy, asset: roundPrice(totalAsset(a, last)) };
+    }).sort((x, y) => y.asset - x.asset);
+    const buckets = { bankrupt: 0, low: 0, mid: 0, high: 0, top: 0 };
+    for (const b of bots) {
+      if (b.asset < 20) buckets.bankrupt++;
+      else if (b.asset < 150) buckets.low++;
+      else if (b.asset < 300) buckets.mid++;
+      else if (b.asset < 600) buckets.high++;
+      else buckets.top++;
+    }
+    return { players, botTop: bots.slice(0, 5), botDistribution: buckets, botCount: bots.length };
+  }
+
+  function strategyList() {
+    return strategies.STRATEGIES.map((s) => ({ key: s.key, name: s.name, cat: s.cat }));
+  }
+
+  function describe() {
+    return {
+      symbol: SYMBOL, name: NAME, tick: TICK, initPrice: INIT_PRICE,
+      limitPct: LIMIT_PCT, botCount: BOT_COUNT, botInitCash: BOT_INIT_CASH,
+      continuousMin: CONTINUOUS_MS / 60000, callMin: CALL_MS / 60000, breakMin: BREAK_MS / 60000,
+      dayMin: DAY_MS / 60000, cycleMin: CYCLE_MS / 60000,
+      strategyCount: strategies.STRATEGIES.length,
+      rules: '涨跌停±20%（对前收盘四舍五入到0.01）；T+1；连续竞价价格优先时间优先、成交价取先挂单方；收盘1分钟集合竞价按最大成交量定价；14+1分钟为一天，休盘5分钟。',
+    };
+  }
+
+  function reset() {
+    state = freshState();
+    save();
+    return { ok: true };
+  }
+
+  return {
+    start: function () { ensureState(); return phaseInfo(); },
+    step, save, reset,
+    deposit, withdraw, playerOrder, cancelOrder, portfolio,
+    quote, orderBook, leaderboard, strategyList, describe,
+    getState: function () { ensureState(); return state; },
+    hydrate: function (s) { state = s; return state; },
+    reload: function () { state = loadState(); return state; },
+  };
+}
+
+module.exports = {
+  createExchangeEngine,
+  PHASE, SYMBOL, NAME, TICK, INIT_PRICE, LIMIT_PCT,
+  BOT_COUNT, BOT_INIT_CASH, CONTINUOUS_MS, CALL_MS, BREAK_MS, DAY_MS, CYCLE_MS,
+  roundPrice, mulberry32, sellable,
+};

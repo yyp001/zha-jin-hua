@@ -1,0 +1,15 @@
+# Render 一键部署配置（免费版）
+# 在 Render 控制台 New -> Web Service -> 连接 GitHub 仓库后，
+# Render 会自动读取本文件，无需手动填写命令。
+services:
+  - type: web
+    name: zha-jin-hua
+    runtime: node
+    plan: free
+    region: oregon      # 可改为 singapore / frankfurt 等离你更近的节点
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: PORT
+        value: 3000

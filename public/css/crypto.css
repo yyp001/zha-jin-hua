@@ -1,0 +1,357 @@
+/* ==================== 虚拟币合约训练 ==================== */
+/* 深色交易所风格；中国习惯：涨=红、跌=绿 */
+:root {
+  --cy-bg: #0d1117;
+  --cy-card: #161b22;
+  --cy-card2: #1c222b;
+  --cy-line: rgba(255, 255, 255, .09);
+  --cy-text: #e6edf3;
+  --cy-dim: #8b949e;
+  --cy-gold: #f0b90b;
+  --cy-up: #f6465d;     /* 涨：红 */
+  --cy-down: #0ecb81;   /* 跌：绿 */
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+body {
+  margin: 0; min-height: 100vh; color: var(--cy-text); font-size: 14px; line-height: 1.5;
+  background:
+    radial-gradient(900px 460px at 50% -140px, rgba(240, 185, 11, .08), transparent 60%),
+    var(--cy-bg);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.cy-app { max-width: 720px; margin: 0 auto; padding: 0 12px 26px; }
+
+/* 顶栏 */
+.cy-top {
+  position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 10px;
+  padding: 12px 2px 10px; background: linear-gradient(180deg, var(--cy-bg) 74%, rgba(13,17,23,0));
+}
+.cy-back {
+  min-height: 38px; padding: 0 12px; border-radius: 9px; cursor: pointer;
+  background: rgba(255, 255, 255, .05); color: var(--cy-dim);
+  border: 1px solid var(--cy-line); font-size: 12.5px; font-family: inherit;
+}
+.cy-back:hover { color: var(--cy-gold); border-color: rgba(240, 185, 11, .45); }
+.cy-title { flex: 1 1 auto; font-size: 15.5px; font-weight: 700; }
+.cy-chips { font-size: 12px; color: var(--cy-dim); white-space: nowrap; }
+.cy-chips b { color: var(--cy-gold); font-size: 15px; margin-left: 3px; }
+
+/* 标的切换 */
+.cy-symbols {
+  display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none;
+}
+.cy-symbols::-webkit-scrollbar { display: none; }
+.cy-sym-btn {
+  flex: 0 0 auto; padding: 7px 12px; border-radius: 9px; cursor: pointer;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--cy-line);
+  color: var(--cy-dim); font-size: 12.5px; font-family: inherit; white-space: nowrap;
+}
+.cy-sym-btn b { display: block; font-size: 12.5px; color: var(--cy-text); font-weight: 700; }
+.cy-sym-btn small { font-size: 10.5px; }
+.cy-sym-btn.on { background: rgba(240, 185, 11, .13); border-color: rgba(240, 185, 11, .55); }
+.cy-sym-btn.on b { color: var(--cy-gold); }
+
+/* 卡片 */
+.cy-card {
+  padding: 13px 13px 15px; margin-bottom: 10px; border-radius: 13px;
+  background: linear-gradient(180deg, var(--cy-card2), var(--cy-card));
+  border: 1px solid var(--cy-line);
+}
+
+/* 行情头 */
+.cy-quote { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.cy-sym-name { font-size: 15px; font-weight: 700; }
+.cy-sym-sub { font-size: 11.5px; color: var(--cy-dim); margin-top: 2px; }
+.cy-quote-right { text-align: right; }
+.cy-price { font-size: 25px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cy-chg { font-size: 13px; font-variant-numeric: tabular-nums; }
+.cy-up { color: var(--cy-up); }
+.cy-down { color: var(--cy-down); }
+.cy-flat { color: var(--cy-dim); }
+
+/* 图表 */
+.cy-chart-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--cy-dim); margin-bottom: 6px; }
+.cy-live-dot {
+  display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--cy-down);
+  margin-left: 4px; animation: cyPulse 1.4s infinite;
+}
+@keyframes cyPulse { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+.cy-range { font-variant-numeric: tabular-nums; }
+.cy-chart-wrap { position: relative; width: 100%; height: 240px; border-radius: 9px; overflow: hidden; background: rgba(0, 0, 0, .22); }
+.cy-chart-wrap.cy-chart-tall { height: 420px; }
+/* 分时：单图走势，高度按原页面（240 / 小屏 220），不用 K 线的三副图高度 */
+.cy-chart-wrap.cy-chart-line { height: 240px; }
+#chart { display: block; width: 100%; height: 100%; touch-action: none; }
+
+/* 周期切换 */
+.cy-tf { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 2px 0 6px; }
+.cy-tf::-webkit-scrollbar { display: none; }
+.cy-tf button, .cy-tf-more button {
+  flex: 0 0 auto; min-height: 28px; padding: 0 10px; border-radius: 7px; cursor: pointer;
+  background: transparent; border: 1px solid transparent; color: var(--cy-dim);
+  font-size: 12.5px; font-family: inherit; white-space: nowrap;
+}
+.cy-tf button.on { color: var(--cy-gold); font-weight: 700; }
+.cy-tf button.on::after {
+  content: ""; display: block; width: 16px; height: 2px; margin: 1px auto -2px;
+  border-radius: 2px; background: var(--cy-gold);
+}
+.cy-tf-more { display: flex; gap: 4px; flex-wrap: wrap; margin: -2px 0 6px; }
+.cy-tf-more[hidden] { display: none; }
+
+/* MA 图例 */
+.cy-ma-legend {
+  font-size: 11px; color: var(--cy-dim); margin-bottom: 3px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.cy-ma-legend b { font-weight: 600; }
+
+/* 指标开关条 */
+.cy-ind-bar { display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; margin-top: 8px; padding-bottom: 2px; }
+.cy-ind-bar::-webkit-scrollbar { display: none; }
+.cy-ind-bar button {
+  flex: 0 0 auto; min-height: 26px; padding: 0 9px; border-radius: 6px; cursor: pointer;
+  background: rgba(255, 255, 255, .04); border: 1px solid transparent; color: #6e7681;
+  font-size: 11.5px; font-family: inherit; white-space: nowrap;
+}
+.cy-ind-bar button.on { color: var(--cy-gold); border-color: rgba(240, 185, 11, .38); background: rgba(240, 185, 11, .1); }
+
+/* 下单 */
+.cy-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.cy-side {
+  flex: 1 1 0; min-height: 44px; border-radius: 10px; cursor: pointer; font-size: 14px; font-weight: 700;
+  background: rgba(255, 255, 255, .05); border: 1px solid var(--cy-line); color: var(--cy-dim); font-family: inherit;
+}
+.cy-side-long.on { background: rgba(246, 70, 93, .17); border-color: var(--cy-up); color: var(--cy-up); }
+.cy-side-short.on { background: rgba(14, 203, 129, .16); border-color: var(--cy-down); color: var(--cy-down); }
+
+.cy-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+.cy-label { flex: 0 0 auto; font-size: 12px; color: var(--cy-dim); min-width: 92px; }
+.cy-lever-box { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; }
+.cy-lever-box input[type=range] { flex: 1 1 auto; accent-color: var(--cy-gold); height: 26px; }
+.cy-lev-val { flex: 0 0 auto; font-size: 13px; color: var(--cy-dim); }
+.cy-lev-val b { color: var(--cy-gold); font-size: 16px; }
+.cy-input {
+  flex: 1 1 auto; min-height: 42px; padding: 0 11px; border-radius: 9px;
+  background: rgba(0, 0, 0, .3); border: 1px solid var(--cy-line); color: var(--cy-text);
+  font-size: 16px; font-weight: 700; font-family: inherit; outline: none;
+}
+.cy-input:focus { border-color: rgba(240, 185, 11, .55); }
+.cy-quick-lev, .cy-quick-margin { display: flex; gap: 6px; margin: 0 0 11px 0; flex-wrap: wrap; }
+.cy-quick-lev button, .cy-quick-margin button {
+  flex: 1 1 54px; min-height: 34px; border-radius: 8px; cursor: pointer; font-size: 12px; font-family: inherit;
+  background: rgba(255, 255, 255, .05); border: 1px solid var(--cy-line); color: var(--cy-dim);
+}
+.cy-quick-lev button:hover, .cy-quick-margin button:hover,
+.cy-quick-lev button.on, .cy-quick-margin button.on {
+  background: rgba(240, 185, 11, .15); border-color: rgba(240, 185, 11, .5); color: var(--cy-gold);
+}
+.cy-summary {
+  padding: 9px 11px; margin: 4px 0 11px; border-radius: 9px;
+  background: rgba(240, 185, 11, .07); border: 1px solid rgba(240, 185, 11, .2);
+  font-size: 12px; color: #d7c9a5; line-height: 1.7;
+}
+.cy-summary b { color: var(--cy-gold); }
+.cy-summary .cy-warn { color: #ff9a9a; }
+.cy-btn {
+  min-height: 46px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--cy-line); color: var(--cy-text);
+  font-size: 14px; font-family: inherit;
+}
+.cy-btn:hover { background: rgba(255, 255, 255, .12); }
+.cy-btn:disabled { opacity: .4; cursor: not-allowed; }
+.cy-btn.cy-primary {
+  width: 100%; font-weight: 700;
+  background: linear-gradient(180deg, rgba(240, 185, 11, .3), rgba(214, 158, 8, .18));
+  border-color: rgba(240, 185, 11, .55); color: #ffd964;
+}
+.cy-btn.cy-primary:hover { background: linear-gradient(180deg, rgba(240, 185, 11, .4), rgba(214, 158, 8, .24)); }
+.cy-msg { min-height: 17px; margin: 8px 0 0; font-size: 12.5px; color: var(--cy-up); }
+.cy-msg.good { color: #8fd6a0; }
+.cy-tip { margin: 9px 0 0; font-size: 11px; color: #6e7681; line-height: 1.65; }
+
+/* 持仓 */
+.cy-pos-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 13px; }
+.cy-pos-sum { font-size: 11.5px; color: var(--cy-dim); }
+.cy-pos-list { display: flex; flex-direction: column; gap: 8px; }
+.cy-empty { padding: 22px 10px; text-align: center; color: #6e7681; font-size: 12.5px; border: 1px dashed var(--cy-line); border-radius: 9px; }
+.cy-pos {
+  padding: 10px 11px; border-radius: 10px; background: rgba(255, 255, 255, .035);
+  border: 1px solid rgba(255, 255, 255, .06);
+}
+.cy-pos-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.cy-pos-sym { font-size: 13.5px; font-weight: 700; }
+.cy-pos-side { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; font-weight: 700; }
+.cy-pos-side.long { background: rgba(246, 70, 93, .18); color: var(--cy-up); }
+.cy-pos-side.short { background: rgba(14, 203, 129, .16); color: var(--cy-down); }
+.cy-pos-lev { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: rgba(240, 185, 11, .16); color: var(--cy-gold); }
+.cy-pos-pnl { margin-left: auto; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.cy-pos-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 8px; font-size: 11.5px; color: var(--cy-dim); }
+.cy-pos-grid b { color: #c9d1d9; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cy-pos-bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.cy-pos-rate { flex: 1 1 auto; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.cy-pos-rate i { display: block; height: 100%; background: var(--cy-down); transition: width .3s; }
+.cy-pos-rate i.low { background: var(--cy-up); }
+.cy-pos-close { flex: 0 0 auto; min-height: 30px; padding: 0 11px; border-radius: 7px; font-size: 12px; cursor: pointer; font-family: inherit;
+  background: rgba(240, 185, 11, .14); border: 1px solid rgba(240, 185, 11, .4); color: var(--cy-gold); }
+.cy-pos-close:hover { background: rgba(240, 185, 11, .24); }
+
+@media (max-width: 560px) {
+  .cy-app { padding: 0 8px 20px; }
+  .cy-chart-wrap { height: 200px; }
+  .cy-chart-wrap.cy-chart-tall { height: 360px; }
+  .cy-chart-wrap.cy-chart-line { height: 220px; }
+  .cy-price { font-size: 21px; }
+  .cy-pos-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ==================== 高手排行榜 ==================== */
+.cy-board-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 13px; }
+.cy-board-head > span:first-child { font-weight: 700; }
+.cy-board-meta { font-size: 11px; color: var(--cy-dim); }
+.cy-board-tabs { display: flex; gap: 6px; margin-bottom: 9px; }
+.cy-board-tabs button {
+  flex: 1 1 0; min-height: 36px; border-radius: 8px; cursor: pointer; font-size: 12.5px; font-family: inherit;
+  background: rgba(255, 255, 255, .04); border: 1px solid var(--cy-line); color: var(--cy-dim);
+}
+.cy-board-tabs button.on {
+  background: rgba(240, 185, 11, .14); border-color: rgba(240, 185, 11, .5);
+  color: var(--cy-gold); font-weight: 700;
+}
+.cy-board-me {
+  margin-bottom: 8px; padding: 7px 10px; border-radius: 8px; font-size: 11.5px; color: #d7c9a5;
+  background: rgba(240, 185, 11, .07); border: 1px dashed rgba(240, 185, 11, .28);
+}
+.cy-board-me[hidden] { display: none; }
+.cy-board-me b { color: var(--cy-gold); }
+.cy-board-list { display: flex; flex-direction: column; gap: 6px; }
+.cy-board-row {
+  display: flex; align-items: center; gap: 9px; width: 100%; text-align: left;
+  padding: 8px 9px; border-radius: 9px; cursor: pointer; font-family: inherit; color: inherit;
+  background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .055);
+}
+.cy-board-row:hover { background: rgba(255, 255, 255, .07); }
+.cy-board-row.me { border-color: rgba(240, 185, 11, .45); background: rgba(240, 185, 11, .08); }
+.cy-rank {
+  flex: 0 0 auto; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 7px;
+  font-size: 11.5px; font-weight: 800; color: var(--cy-dim); background: rgba(255, 255, 255, .06);
+  font-variant-numeric: tabular-nums;
+}
+.cy-rank.r1 { color: #1a1405; background: linear-gradient(180deg, #ffd964, #f0b90b); }
+.cy-rank.r2 { color: #1a1a1a; background: linear-gradient(180deg, #e6edf3, #a8b3bd); }
+.cy-rank.r3 { color: #241408; background: linear-gradient(180deg, #e0a56a, #c07835); }
+.cy-board-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cy-board-who b { font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cy-board-who b i {
+  font-style: normal; font-size: 9.5px; padding: 0 4px; margin-left: 4px; border-radius: 4px;
+  background: rgba(240, 185, 11, .18); color: var(--cy-gold); vertical-align: 1px;
+}
+.cy-board-who small { font-size: 10.5px; color: var(--cy-dim); }
+.cy-board-val {
+  flex: 0 0 auto; text-align: right; display: flex; flex-direction: column; gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+.cy-board-val b { font-size: 13.5px; font-weight: 800; }
+.cy-board-val small { font-size: 10px; color: #6e7681; }
+
+/* ==================== 玩家资料卡（弹层） ==================== */
+body.cy-modal-open { overflow: hidden; }
+.cy-modal { position: fixed; inset: 0; z-index: 60; display: flex; align-items: flex-end; justify-content: center; }
+.cy-modal[hidden] { display: none; }
+.cy-modal-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, .62); }
+.cy-modal-panel {
+  position: relative; width: 100%; max-width: 720px; max-height: 88vh; display: flex; flex-direction: column;
+  border-radius: 16px 16px 0 0; background: linear-gradient(180deg, #1c222b, #12171e);
+  border: 1px solid var(--cy-line); border-bottom: none; box-shadow: 0 -10px 40px rgba(0, 0, 0, .5);
+  animation: cySheet .18s ease-out;
+}
+@keyframes cySheet { from { transform: translateY(26px); opacity: .5; } to { transform: none; opacity: 1; } }
+.cy-modal-head {
+  flex: 0 0 auto; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 14px 14px 10px; border-bottom: 1px solid var(--cy-line);
+}
+.cy-modal-title b { display: block; font-size: 16px; }
+.cy-modal-title small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--cy-dim); font-variant-numeric: tabular-nums; }
+.cy-modal-x {
+  flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px; cursor: pointer; font-family: inherit;
+  background: rgba(255, 255, 255, .06); border: 1px solid var(--cy-line); color: var(--cy-dim); font-size: 13px;
+}
+.cy-modal-x:hover { color: var(--cy-gold); border-color: rgba(240, 185, 11, .45); }
+.cy-modal-body { flex: 1 1 auto; overflow-y: auto; padding: 12px 14px calc(18px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.cy-tstat { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+.cy-tstat div {
+  padding: 8px 6px; border-radius: 9px; text-align: center;
+  background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .05);
+}
+.cy-tstat small { display: block; font-size: 10px; color: var(--cy-dim); }
+.cy-tstat b { display: block; margin-top: 2px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.cy-sec-title { display: flex; justify-content: space-between; align-items: baseline; margin: 14px 0 7px; font-size: 12.5px; }
+.cy-sec-title span { font-size: 10.5px; color: var(--cy-dim); }
+.cy-trade-list { display: flex; flex-direction: column; gap: 6px; }
+.cy-trade { padding: 8px 10px; border-radius: 9px; background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .055); }
+.cy-trade-top { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cy-trade-top .cy-time { margin-left: auto; font-size: 10.5px; color: #6e7681; font-variant-numeric: tabular-nums; }
+.cy-trade-grid {
+  margin-top: 3px; display: flex; flex-wrap: wrap; gap: 2px 10px;
+  font-size: 11px; color: var(--cy-dim); font-variant-numeric: tabular-nums;
+}
+.cy-trade-grid b { color: #c9d1d9; font-weight: 600; }
+
+@media (max-width: 560px) {
+  .cy-tstat { grid-template-columns: repeat(2, 1fr); }
+  .cy-modal-panel { max-height: 92vh; }
+}
+
+/* ==================== 奖章墙（2026-12-06）==================== */
+/* 资料卡昵称右侧入口：图标 + 数量 */
+.cy-badge-entry {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px;
+  padding: 5px 8px; border-radius: 9px; cursor: pointer; font-family: inherit;
+  background: rgba(255, 255, 255, .05); border: 1px solid var(--cy-line);
+  color: var(--cy-dim); font-size: 11px; line-height: 1;
+}
+.cy-badge-entry:hover { color: var(--cy-gold); border-color: rgba(240, 185, 11, .45); }
+.cy-badge-entry.has-badge {
+  background: linear-gradient(180deg, rgba(240, 185, 11, .18), rgba(240, 185, 11, .06));
+  border-color: rgba(240, 185, 11, .5); color: #ffe9a8;
+}
+.cy-badge-entry #traderBadgeIcons { font-size: 13px; letter-spacing: -1px; }
+.cy-badge-entry-num {
+  min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .4); font-size: 10px; font-weight: 700;
+}
+.cy-badge-entry.has-badge .cy-badge-entry-num { background: rgba(240, 185, 11, .32); }
+
+/* 奖章墙卡片 */
+.cy-badge-panel { max-width: 560px; }
+.cy-badge-card {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px;
+  border-radius: 11px; margin-bottom: 9px;
+  background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .06);
+}
+.cy-badge-card.is-owned {
+  background: linear-gradient(135deg, rgba(240, 185, 11, .12), rgba(240, 185, 11, .03));
+  border-color: rgba(240, 185, 11, .38);
+}
+.cy-badge-card.is-locked { opacity: .68; }
+.cy-badge-icon {
+  flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; font-size: 24px;
+  background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 255, 255, .1);
+}
+.cy-badge-card.is-owned .cy-badge-icon {
+  border-color: rgba(240, 185, 11, .55);
+  box-shadow: 0 0 14px rgba(240, 185, 11, .28);
+}
+.cy-badge-card.is-locked .cy-badge-icon { filter: grayscale(1); }
+.cy-badge-info { flex: 1 1 auto; min-width: 0; }
+.cy-badge-info b { display: block; font-size: 13px; color: #f0d78c; }
+.cy-badge-card.is-locked .cy-badge-info b { color: #b9c0c9; }
+.cy-badge-info p { margin: 4px 0 6px; font-size: 11.5px; line-height: 1.45; color: var(--cy-dim); }
+.cy-badge-at, .cy-badge-cond { display: block; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.cy-badge-at { color: #ffe9a8; }
+.cy-badge-cond { color: #8b939e; }
+.cy-badge-check, .cy-badge-lock { flex: 0 0 auto; font-size: 15px; }
+.cy-badge-check { color: #ffd54a; }

@@ -1,0 +1,50 @@
+{
+  "name": "zha-jin-hua",
+  "version": "1.0.0",
+  "description": "多人联网炸金花（Three Card Brag）游戏",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/build-frontend.js",
+    "build:check": "node scripts/build-frontend.js --check",
+    "check": "npm run build:check && node test/rules.js && node test/ui-regression.js && node test/chip-guard.js && node test/exchange-unit.js && node test/verify-market-feed.js && node test/verify-crypto-market-source.js && node test/pets-unit.js && node test/friends-unit.js && node test/with-server.js test/e2e.js test/e2e-reconnect.js test/e2e-compare.js test/verify-leave-login.js test/official-rig.js test/hold-cards.js test/emote-network.js test/emote.js test/verify-pet-shop.js test/pets-visual.js test/verify-friends.js test/verify-exchange.js",
+    "verify": "node test/with-server.js test/verify-vs.js test/verify-reconnect.js test/verify-live-compare.js test/verify-live-reconnect.js",
+    "test:rules": "node test/rules.js",
+    "test:ui": "node test/ui-regression.js",
+    "test:e2e": "node test/e2e.js",
+    "test:compare": "node test/e2e-compare.js",
+    "test:reconnect": "node test/e2e-reconnect.js",
+    "test:online": "node test/e2e-online.js",
+    "test:start": "node test/with-server.js test/ready-start.js test/quick-join.js",
+    "test:refresh": "node test/with-server.js test/refresh-rejoin.js",
+    "test:vs": "node test/verify-vs.js",
+    "test:reconnect-ui": "node test/verify-reconnect.js",
+    "test:live-compare": "node test/verify-live-compare.js",
+    "test:live-reconnect": "node test/verify-live-reconnect.js",
+    "test:blind": "node test/verify-blind.js",
+    "test:blind-online": "node test/verify-blind-online.js",
+    "test:phrase": "node test/phrase-pack.js",
+    "test:leave": "node test/with-server.js test/verify-leave-login.js",
+    "test:phrase-ui": "node test/with-server.js test/verify-phrase-ui.js",
+    "test:official": "node test/with-server.js test/official-rig.js",
+    "test:hold": "node test/with-server.js test/hold-cards.js",
+    "test:pet": "node test/with-server.js test/verify-pet-shop.js",
+    "test:friends": "node test/friends-unit.js && node test/with-server.js test/verify-friends.js",
+    "test:tactics": "node test/tactics-unit.js && node test/tactics-mp-unit.js && node test/with-server.js test/verify-tactics.js test/verify-tactics-mp.js test/verify-tactics-merge.js",
+    "test:emote": "node test/with-server.js test/emote.js test/emote-network.js",
+    "test:cy-chart": "node test/with-server.js test/verify-crypto-chart.js",
+    "test:cy-board": "node test/with-server.js test/verify-crypto-board.js",
+    "shot": "node test/shot.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "@tencent-ai/workbuddy-cloud-sdk": "^0.1.4-dev.71e5d1e.202611161655",
+    "three": "^0.160.0",
+    "ws": "^8.22.1"
+  },
+  "devDependencies": {
+    "terser": "^5.51.4"
+  }
+}

@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>福星战棋 · 江油自走棋</title>
+  <link rel="stylesheet" href="css/style.css?v=4" />
+  <link rel="stylesheet" href="css/tactics.css?v=11" />
+</head>
+<body>
+  <!-- 合规横幅（与主站一致） -->
+  <div class="compliance-bar">本游戏仅限熟人娱乐，欢乐分无财产价值，禁止一切现实结算</div>
+
+  <!-- 横屏强制：竖屏时盖住，避免把 7×4 棋盘挤成竖条 -->
+  <div id="tqRotate" class="tq-rotate">
+    <div class="tq-rotate-box">
+      <div class="tq-rotate-icon">📱</div>
+      <p>福星战棋是横屏玩法</p>
+      <span>7×4 棋盘需要横向空间，请把手机横过来</span>
+      <button type="button" id="tqRotateBtn">全屏并锁定横屏</button>
+    </div>
+  </div>
+
+  <div id="tactics" class="tq-root">
+
+    <!-- ===== 顶部：资源 / 阶段 / 8 人血条 / 系统按钮 ===== -->
+    <header class="tq-top">
+      <div class="tq-stat tq-hp" title="生命值：输掉战斗会掉血，归零出局">
+        <span class="tq-ic">❤</span>
+        <b id="tqHp">100</b>
+      </div>
+      <div class="tq-stat tq-gold" title="金币：每回合结算，点一下看收入明细">
+        <span class="tq-ic">🪙</span>
+        <b id="tqGold">4</b>
+      </div>
+      <div class="tq-stat tq-lv" title="等级：决定上阵人数与商店高费出现率">
+        <span class="tq-badge" id="tqLevel">Lv1</span>
+        <span class="tq-xp"><i id="tqXpBar"></i></span>
+      </div>
+      <div class="tq-stat tq-fux hidden" id="tqFux" title="福星福气：战败累积，胜利开袋">
+        <span class="tq-ic">🧧</span><b id="tqFuxLv">0</b>
+      </div>
+      <div class="tq-stage" title="当前阶段">
+        <span class="tq-stage-cap">回合</span>
+        <b id="tqStage">1-1</b>
+        <span id="tqRound" class="tq-sr">1</span>
+        <span id="tqRoundKind" class="tq-round-kind hidden">野怪</span>
+        <span id="tqPrep" class="tq-prep hidden">⏱ 45s</span>
+      </div>
+      <span class="tq-room hidden" id="tqRoomTag"></span>
+      <!-- 8 人血条：金铲铲把它压在顶栏右侧，一眼看到谁快死了 -->
+      <div class="tq-opps" id="tqOpps"></div>
+      <div class="tq-top-btns">
+        <button type="button" id="tqSfx" class="tq-exit tq-ico-btn tq-sfx-on" title="音效开关">🔊</button>
+        <button type="button" id="tqMode" class="tq-exit tq-ico-btn" title="切换单机 / 联机">模式</button>
+        <button type="button" id="tqExit" class="tq-exit tq-ico-btn" title="退出游戏">退出</button>
+      </div>
+    </header>
+
+    <!-- ===== 操作台：左羁绊竖栏 / 中战场 / 右装备栏 ===== -->
+    <div class="tq-main">
+      <!-- 羁绊：金铲铲左侧竖排，只列已上阵的体系 -->
+      <aside class="tq-traits" id="tqTraits"></aside>
+
+      <!-- 战场：金铲铲式敌上我下的一张 7×8 共用蜂窝棋盘 -->
+      <section class="tq-field">
+        <div class="tq-arena" id="tqArena">
+          <div class="tq-hex tq-hex-arena tq-hex-foe" id="tqFoeGrid"></div>
+          <span class="tq-arena-mid"><i>VS</i></span>
+          <div class="tq-hex tq-hex-arena tq-hex-mine" id="tqBoardGrid"></div>
+        </div>
+        <div class="tq-arena-labels">
+          <span class="tq-side-label is-foe">对手 <span id="tqFoeName">—</span></span>
+          <span class="tq-side-label is-mine">我方上阵 <span id="tqBoardCount">0/1</span></span>
+        </div>
+      </section>
+
+      <!-- 装备栏：右侧竖栏，点装备再点棋子穿戴 -->
+      <aside class="tq-items-wrap">
+        <div class="tq-sec-title">装备</div>
+        <div class="tq-items" id="tqItems"></div>
+        <div class="tq-side-tools">
+          <button type="button" id="tqCraftBtn" class="tq-mini-btn" title="基础装 + 基础装 = 成品">合成表</button>
+          <button type="button" id="tqFiveBtn" class="tq-mini-btn tq-mini-gold" title="5 费棋子专属被动">福气</button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- ===== 底部操作台：备战席 + 商店（刷新/经验/锁定 + 5 张卡 + 开战） ===== -->
+    <footer class="tq-bottom">
+      <div class="tq-bench-wrap">
+        <span class="tq-sec-title tq-bench-title">备战席</span>
+        <div class="tq-bench" id="tqBench"></div>
+      </div>
+      <div class="tq-shop-wrap">
+        <div class="tq-shop-rail">
+          <button type="button" id="tqRefresh" class="tq-rail-btn" title="刷新商店（2 金）">
+            <span>⟳</span><b>2</b>
+          </button>
+          <button type="button" id="tqXp" class="tq-rail-btn" title="买经验（4 金）">
+            <span>EXP</span><b>4</b>
+          </button>
+          <button type="button" id="tqLock" class="tq-rail-btn" title="锁定商店，下回合不自动刷新">
+            <span>🔒</span><b id="tqLockTxt">锁</b>
+          </button>
+        </div>
+        <div class="tq-shop-body">
+          <div class="tq-shop-head">
+            <span class="tq-sec-title">商店</span>
+            <p id="tqMsg" class="tq-msg"></p>
+            <span class="tq-shop-lv" id="tqShopLv">Lv2 · 1/4 经验</span>
+          </div>
+          <div class="tq-shop" id="tqShop"></div>
+        </div>
+        <div class="tq-actions">
+          <button type="button" id="tqFight" class="tq-fight">开始战斗</button>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <!-- ===== 开局模式选择：单机 / 联机（原独立联机大厅已合并到这里） ===== -->
+  <div id="tqEntry" class="tq-modal">
+    <div class="tq-modal-box tq-entry-box">
+      <div class="tq-entry-emblem"><span>福</span></div>
+      <div class="tq-modal-title tq-entry-title">福星战棋</div>
+      <div class="tq-entry-tag">天选福星 · 恭喜发财 · 8 人对战</div>
+      <p class="tq-modal-sub">单机练手，或和朋友开 8 人房间。<b>空座位自动由 AI 补齐</b>。</p>
+      <div class="tq-entry-actions">
+        <button type="button" id="tqSolo" class="tq-fight">单机开局 · vs 7 AI</button>
+      </div>
+      <div class="tq-lobby-divider"><span>或者和朋友联机</span></div>
+      <div class="tq-entry-actions">
+        <button type="button" id="lbCreate" class="tq-btn">创建房间</button>
+        <div class="tq-lobby-join">
+          <input id="lbCode" type="text" inputmode="text" maxlength="6" placeholder="房间号，如 7K3M" autocomplete="off" />
+          <button type="button" id="lbJoin" class="tq-btn">加入</button>
+        </div>
+      </div>
+      <p class="tq-lobby-err" id="lbErr"></p>
+      <ul class="tq-lobby-rules">
+        <li>买棋子 → 点备战席上阵 → 凑羁绊 → 开战</li>
+        <li>联机时所有真人点「准备」后一起结算，打的是同一回合</li>
+        <li>血量归零出局，最后活着的人赢</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ===== 战斗演出层：金铲铲式单张共用战场（敌方上半 / 我方下半） ===== -->
+  <div id="tqBattle" class="tq-battle hidden">
+    <div class="tq-battle-stage">
+      <header class="tq-bh">
+        <div class="tq-bh-side is-mine">
+          <span class="tq-bh-av" id="tqBhMyAv">我</span>
+          <div class="tq-bh-info">
+            <b id="tqBhMyName">你</b>
+            <span class="tq-bh-bar"><i id="tqBhMyHp" style="width:100%"></i></span>
+          </div>
+          <em id="tqBhMyHpNum">100</em>
+        </div>
+        <div class="tq-bh-mid">
+          <b id="tqBhStage">1-1</b>
+          <span id="tqBattleHead">第 1 回合 · 战斗</span>
+        </div>
+        <div class="tq-bh-side is-foe">
+          <em id="tqBhFoeHpNum">100</em>
+          <div class="tq-bh-info">
+            <b id="tqBhFoeName">对手</b>
+            <span class="tq-bh-bar"><i id="tqBhFoeHp" style="width:100%"></i></span>
+          </div>
+          <span class="tq-bh-av" id="tqBhFoeAv">敌</span>
+        </div>
+        <button type="button" id="tqSkip" class="tq-skip" title="跳过演出，直接看结果">跳过 ⏩</button>
+      </header>
+
+      <div class="tq-battle-board-wrap">
+        <div class="tq-hex tq-hex-battle tq-hex-shared" id="tqBattleBoard">
+          <div class="tq-cell-layer" id="tqBattleCells"></div>
+          <div class="tq-bu-layer" id="tqRowB"></div>
+          <div class="tq-bu-layer" id="tqRowA"></div>
+        </div>
+        <span class="tq-bl-tag is-foe">对手阵容</span>
+        <span class="tq-bl-tag is-mine">我方阵容</span>
+      </div>
+
+      <footer class="tq-battle-foot">
+        <div class="tq-skill-flash" id="tqSkillFlash"></div>
+        <p id="tqBattleMsg" class="tq-battle-msg"></p>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ===== 联机大厅（等真人、AI 补位） ===== -->
+  <div id="tqLobby" class="tq-modal hidden">
+    <div class="tq-modal-box">
+      <div class="tq-modal-title">🎪 联机房间 <span id="tqLobbyCode">----</span></div>
+      <p class="tq-modal-sub">把房间号发给朋友，等他们进来。<b>没坐满的座位自动由 AI 补齐到 8 人</b>。</p>
+      <div class="tq-lobby-list" id="tqLobbyList"></div>
+      <div class="tq-lobby-act">
+        <button type="button" id="tqLobbyStart" class="tq-fight">开始游戏（AI 补位）</button>
+        <button type="button" id="tqLobbyWait" class="tq-btn hidden">等待房主开始…</button>
+      </div>
+      <p class="tq-lobby-hint" id="tqLobbyHint"></p>
+    </div>
+  </div>
+
+  <!-- ===== 选秀（共享转盘） ===== -->
+  <div id="tqDraft" class="tq-modal hidden">
+    <div class="tq-modal-box">
+      <div class="tq-modal-title">🎪 赶场选秀 · 第 <span id="tqDraftRound">2</span> 回合</div>
+      <p class="tq-modal-sub">从下面挑一个带走（棋子自带 1 件装备）。<b>你先挑</b>，剩下的按血量从低到高分给对手。</p>
+      <div class="tq-draft-ring" id="tqDraftRing"></div>
+    </div>
+  </div>
+
+  <!-- ===== 江湖机遇 3 选 1 ===== -->
+  <div id="tqAug" class="tq-modal hidden">
+    <div class="tq-modal-box">
+      <div class="tq-modal-title">🍀 江湖机遇 · 选一个（永久生效）</div>
+      <p class="tq-modal-sub">本局还会遇到 <span id="tqAugCount">2</span> 次。选定不改，慎重。</p>
+      <div class="tq-aug-list" id="tqAugList"></div>
+    </div>
+  </div>
+
+  <!-- ===== 羁绊图鉴 ===== -->
+  <div id="tqTrait" class="tq-modal hidden">
+    <div class="tq-modal-box tq-trait-box">
+      <div class="tq-modal-title" id="tqTraitTitle">羁绊</div>
+      <p class="tq-modal-sub" id="tqTraitDesc"></p>
+      <div class="tq-trait-grid" id="tqTraitGrid"></div>
+      <div class="tq-draft-act"><button type="button" id="tqTraitClose" class="tq-btn">关闭</button></div>
+    </div>
+  </div>
+
+  <!-- ===== 装备合成表 ===== -->
+  <div id="tqCraft" class="tq-modal hidden">
+    <div class="tq-modal-box tq-craft-box">
+      <div class="tq-modal-title">⚒️ 装备合成表</div>
+      <p class="tq-modal-sub">基础装 + 基础装 = 成品。棋子身上两件同基础装也会自动合成。</p>
+      <div class="tq-craft-scroll"><div class="tq-craft-grid" id="tqCraftGrid"></div></div>
+      <div class="tq-draft-act"><button type="button" id="tqCraftClose" class="tq-btn">知道了</button></div>
+    </div>
+  </div>
+
+  <!-- ===== 福气临门（5 费专属强化） ===== -->
+  <div id="tqFive" class="tq-modal hidden">
+    <div class="tq-modal-box tq-five-box">
+      <div class="tq-modal-title">🧧 福气临门 · 5 费专属强化</div>
+      <p class="tq-modal-sub">原生 5 费棋子各带一个专属被动，<b>上阵即生效</b>，不需要装备。</p>
+      <div class="tq-five-list" id="tqFiveList"></div>
+      <div class="tq-draft-act"><button type="button" id="tqFiveClose" class="tq-btn">知道了</button></div>
+    </div>
+  </div>
+
+  <!-- ===== 结算 ===== -->
+  <div id="tqOver" class="tq-over hidden">
+    <div class="tq-over-box">
+      <div class="tq-over-rank" id="tqOverRank">第 1 名</div>
+      <p class="tq-over-txt" id="tqOverTxt"></p>
+      <div class="tq-over-list" id="tqOverList"></div>
+      <div class="tq-over-btns">
+        <button type="button" id="tqAgain" class="tq-fight">再来一局</button>
+        <button type="button" id="tqBack" class="tq-btn">返回个人中心</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/tactics-engine.js?v=8"></script>
+  <script src="js/tactics-sfx.js?v=8"></script>
+  <script src="js/tactics-net.js?v=8"></script>
+  <script src="js/tactics.js?v=8"></script>
+</body>
+</html>

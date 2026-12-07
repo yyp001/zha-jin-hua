@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>虚拟币合约训练营</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d1117'/%3E%3Ctext x='32' y='46' font-size='34' text-anchor='middle' fill='%23f7931a'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="css/crypto.css" />
+</head>
+<body>
+<div class="cy-app">
+
+  <header class="cy-top">
+    <button type="button" id="exitBtn" class="cy-back">🚪 退出游戏</button>
+    <div class="cy-title">⚡ 虚拟币合约训练</div>
+    <div class="cy-chips">欢乐分 <b id="myChips">—</b></div>
+  </header>
+
+  <!-- 标的切换 -->
+  <div class="cy-symbols" id="symbolTabs"></div>
+
+  <!-- 行情头 -->
+  <section class="cy-card cy-quote">
+    <div class="cy-quote-left">
+      <div class="cy-sym-name" id="symName">—</div>
+      <div class="cy-sym-sub" id="symSub">—</div>
+    </div>
+    <div class="cy-quote-right">
+      <div class="cy-price" id="curPrice">—</div>
+      <div class="cy-chg" id="curChg">—</div>
+    </div>
+  </section>
+
+  <!-- 实时走势 · 多周期 K 线 + 指标 -->
+  <section class="cy-card cy-chart-card">
+    <div class="cy-chart-head">
+      <span><span id="chartTitle">分时走势</span> <i class="cy-live-dot"></i></span>
+      <span class="cy-range" id="rangeInfo">—</span>
+    </div>
+
+    <!-- 周期切换：分时（原实时走势）+ K 线周期 -->
+    <div class="cy-tf" id="tfRow">
+      <button type="button" data-tf="line" class="on">分时</button>
+      <button type="button" data-tf="15m">15分</button>
+      <button type="button" data-tf="1h">1时</button>
+      <button type="button" data-tf="4h">4时</button>
+      <button type="button" data-tf="1d">1日</button>
+      <button type="button" data-tf="1w">周K</button>
+      <button type="button" data-tf="1M">月K</button>
+      <button type="button" data-tf="more" id="tfMoreBtn">更多 ▾</button>
+    </div>
+    <div class="cy-tf-more" id="tfMore" hidden>
+      <button type="button" data-tf="1m">1分</button>
+      <button type="button" data-tf="5m">5分</button>
+      <button type="button" data-tf="30m">30分</button>
+      <button type="button" data-tf="12h">12时</button>
+    </div>
+
+    <!-- MA 图例 -->
+    <div class="cy-ma-legend" id="maLegend">—</div>
+
+    <div class="cy-chart-wrap cy-chart-tall"><canvas id="chart"></canvas></div>
+
+    <!-- 指标开关 -->
+    <div class="cy-ind-bar" id="indBar"></div>
+    <p class="cy-tip">「分时」是实时走势线（近 7 分钟逐秒采样）；切到 K 线周期后可点指标名开关叠加线，VOL / KDJ / MACD 为固定副图。长按或拖动图表可看单点 / 单根明细。</p>
+  </section>
+
+  <!-- 下单 -->
+  <section class="cy-card">
+    <div class="cy-tabs">
+      <button type="button" id="sideLong" class="cy-side cy-side-long on">做多 ↑</button>
+      <button type="button" id="sideShort" class="cy-side cy-side-short">做空 ↓</button>
+    </div>
+
+    <div class="cy-row">
+      <label class="cy-label">杠杆</label>
+      <div class="cy-lever-box">
+        <input id="levRange" type="range" min="1" max="100" step="1" value="10" />
+        <div class="cy-lev-val"><b id="levVal">10</b>×</div>
+      </div>
+    </div>
+    <div class="cy-quick-lev" id="levQuick">
+      <button type="button" data-v="1">1×</button>
+      <button type="button" data-v="5">5×</button>
+      <button type="button" data-v="10">10×</button>
+      <button type="button" data-v="20">20×</button>
+      <button type="button" data-v="50">50×</button>
+      <button type="button" data-v="100">100×</button>
+    </div>
+
+    <div class="cy-row">
+      <label class="cy-label">保证金（欢乐分）</label>
+      <input id="marginInput" class="cy-input" type="number" min="1" max="2000" step="1" value="5" inputmode="numeric" />
+    </div>
+    <div class="cy-quick-margin" id="marginQuick">
+      <button type="button" data-v="1">1 分</button>
+      <button type="button" data-v="5">5 分</button>
+      <button type="button" data-v="10">10 分</button>
+      <button type="button" data-v="20">20 分</button>
+      <button type="button" data-v="50">50 分</button>
+    </div>
+
+    <div class="cy-summary" id="orderSummary">—</div>
+    <button type="button" id="openBtn" class="cy-btn cy-primary">开仓</button>
+    <p class="cy-msg" id="openMsg"></p>
+    <p class="cy-tip">1 欢乐分 = 100 USDT 保证金；仓位 = 保证金 × 100 × 杠杆。亏损上限为保证金（爆仓强平）。</p>
+  </section>
+
+  <!-- 持仓 -->
+  <section class="cy-card">
+    <div class="cy-pos-head">
+      <span>我的持仓</span>
+      <span class="cy-pos-sum" id="posSum">—</span>
+    </div>
+    <div id="posList" class="cy-pos-list">
+      <div class="cy-empty">暂无持仓</div>
+    </div>
+    <p class="cy-tip">持仓保存在云端：关闭页面/改天再来，未结算的持仓仍在，随时可平仓结算。</p>
+  </section>
+
+  <!-- 高手排行榜 -->
+  <section class="cy-card cy-board-card">
+    <div class="cy-board-head">
+      <span>🏆 高手排行榜</span>
+      <span class="cy-board-meta" id="boardMeta">—</span>
+    </div>
+    <div class="cy-board-tabs" id="boardTabs">
+      <button type="button" data-tab="roi" class="on">收益率榜</button>
+      <button type="button" data-tab="profit">盈利积分榜</button>
+    </div>
+    <div class="cy-board-me" id="boardMe" hidden></div>
+    <div class="cy-board-list" id="boardList">
+      <div class="cy-empty">加载中…</div>
+    </div>
+    <p class="cy-tip">只统计已平仓的交割单（不含浮动盈亏）；点任意玩家，可看他的当前持仓与历史交割单。</p>
+  </section>
+
+</div>
+
+<!-- 玩家资料卡：当前持仓 + 交割单 -->
+<div class="cy-modal" id="traderModal" hidden>
+  <div class="cy-modal-mask" data-close="1"></div>
+  <div class="cy-modal-panel" role="dialog" aria-modal="true" aria-labelledby="traderName">
+    <div class="cy-modal-head">
+      <div class="cy-modal-title">
+        <b id="traderName">—</b>
+        <small id="traderSub">—</small>
+      </div>
+      <button type="button" class="cy-badge-entry" id="traderBadgeBtn" title="查看奖章">
+        <span id="traderBadgeIcons">🏅</span><span class="cy-badge-entry-label">奖章</span><span class="cy-badge-entry-num" id="traderBadgeNum">0</span>
+      </button>
+      <button type="button" class="cy-modal-x" id="traderClose" aria-label="关闭">✕</button>
+    </div>
+    <div class="cy-modal-body" id="traderBody"></div>
+  </div>
+</div>
+
+<!-- 奖章详情：从资料卡昵称右侧「奖章」入口点开 -->
+<div class="cy-modal" id="badgeModal" hidden>
+  <div class="cy-modal-mask" data-close-badge="1"></div>
+  <div class="cy-modal-panel cy-badge-panel" role="dialog" aria-modal="true" aria-labelledby="badgeTitle">
+    <div class="cy-modal-head">
+      <div class="cy-modal-title"><b id="badgeTitle">奖章墙</b><small id="badgeSub">平仓结算自动发放 · 永久有效</small></div>
+      <button type="button" class="cy-modal-x" id="badgeClose" aria-label="关闭">✕</button>
+    </div>
+    <div class="cy-modal-body" id="badgeBody"></div>
+  </div>
+</div>
+<script src="badges.js"></script>
+<script src="js/crypto.js"></script>
+</body>
+</html>

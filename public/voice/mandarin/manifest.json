@@ -1,0 +1,61 @@
+{
+  "deal": [
+    "deal_0.dat",
+    "deal_1.dat",
+    "deal_2.dat",
+    "deal_3.dat"
+  ],
+  "look": [
+    "look_0.dat",
+    "look_1.dat",
+    "look_2.dat",
+    "look_3.dat"
+  ],
+  "call": [
+    "call_0.dat",
+    "call_1.dat",
+    "call_2.dat",
+    "call_3.dat"
+  ],
+  "callBlind": [
+    "callBlind_0.dat",
+    "callBlind_1.dat",
+    "callBlind_2.dat",
+    "callBlind_3.dat"
+  ],
+  "raise": [
+    "raise_0.dat",
+    "raise_1.dat",
+    "raise_2.dat",
+    "raise_3.dat"
+  ],
+  "compare": [
+    "compare_0.dat",
+    "compare_1.dat",
+    "compare_2.dat",
+    "compare_3.dat"
+  ],
+  "allin": [
+    "allin_0.dat",
+    "allin_1.dat",
+    "allin_2.dat",
+    "allin_3.dat"
+  ],
+  "fold": [
+    "fold_0.dat",
+    "fold_1.dat",
+    "fold_2.dat",
+    "fold_3.dat"
+  ],
+  "win": [
+    "win_0.dat",
+    "win_1.dat",
+    "win_2.dat",
+    "win_3.dat"
+  ],
+  "lose": [
+    "lose_0.dat",
+    "lose_1.dat",
+    "lose_2.dat"
+  ]
+}

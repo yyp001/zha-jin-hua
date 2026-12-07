@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>钻石交易所</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d1117'/%3E%3Ctext x='32' y='46' font-size='34' text-anchor='middle' fill='%235ad2c5'%3E%E2%9D%8E%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="css/exchange.css" />
+</head>
+<body>
+<div class="ex-app">
+
+  <header class="ex-top">
+    <button type="button" id="exitBtn" class="ex-back">🚪 返回大厅</button>
+    <div class="ex-title">💎 钻石交易所</div>
+    <div class="ex-chips">欢乐分 <b id="myChips">—</b></div>
+  </header>
+
+  <!-- 交易时钟 -->
+  <section class="ex-card ex-clock-card">
+    <div class="ex-clock-left">
+      <span class="ex-day" id="exDay">第 — 天</span>
+      <span class="ex-phase" id="exPhase">—</span>
+    </div>
+    <div class="ex-clock-right">
+      <span class="ex-remain-label" id="exRemainLabel">阶段剩余</span>
+      <b class="ex-remain" id="exRemain">—</b>
+    </div>
+    <div class="ex-progress"><i id="exProgress"></i></div>
+    <p class="ex-tip">14 分钟连续竞价 + 1 分钟集合竞价 = 1 天，收盘休盘 5 分钟。涨跌停 ±20%，T+1（当日买入次日可卖）。</p>
+  </section>
+
+  <!-- 行情头 -->
+  <section class="ex-card ex-quote">
+    <div class="ex-quote-left">
+      <div class="ex-sym-name">钻石股 <span class="ex-sym-code">DIAMOND</span></div>
+      <div class="ex-sym-sub">由全体玩家 + 2000 AI 散户真实挂单撮合定价</div>
+    </div>
+    <div class="ex-quote-right">
+      <div class="ex-price" id="curPrice">—</div>
+      <div class="ex-chg" id="curChg">—</div>
+    </div>
+  </section>
+  <section class="ex-card ex-stats">
+    <div><span>今开</span><b id="stOpen">—</b></div>
+    <div><span>最高</span><b id="stHigh">—</b></div>
+    <div><span>最低</span><b id="stLow">—</b></div>
+    <div><span>昨收</span><b id="stPrev">—</b></div>
+    <div><span>涨停</span><b id="stUp" class="ex-up">—</b></div>
+    <div><span>跌停</span><b id="stDown" class="ex-down">—</b></div>
+    <div><span>成交量</span><b id="stVol">—</b></div>
+    <div><span>成交额</span><b id="stTurnover">—</b></div>
+  </section>
+
+  <!-- 分时走势 -->
+  <section class="ex-card ex-chart-card">
+    <div class="ex-chart-head">
+      <span><span id="chartTitle">钻石股 · 分时走势</span> <i class="ex-live-dot"></i></span>
+      <span class="ex-range" id="rangeInfo">—</span>
+    </div>
+    <div class="ex-tf" id="tfRow">
+      <button type="button" data-tf="line" class="on">分时</button>
+      <button type="button" data-tf="day">日K</button>
+    </div>
+    <div class="ex-chart-wrap ex-chart-tall"><canvas id="chart"></canvas></div>
+  </section>
+
+  <!-- 盘口 -->
+  <section class="ex-card ex-book-card">
+    <div class="ex-book-head">五档盘口 <span class="ex-book-sub">买盘 / 卖盘（价 · 量）</span></div>
+    <div class="ex-book" id="bookList"></div>
+  </section>
+
+  <!-- 出入金 -->
+  <section class="ex-card ex-wallet-card">
+    <div class="ex-wallet-head">💰 资金账户</div>
+    <div class="ex-wallet-row">
+      <div class="ex-wallet-cell"><span>欢乐分</span><b id="walletChips">—</b></div>
+      <div class="ex-wallet-cell"><span>交易筹码</span><b id="walletCash">—</b></div>
+      <div class="ex-wallet-cell"><span>持仓市值</span><b id="walletMv">—</b></div>
+      <div class="ex-wallet-cell"><span>总资产</span><b id="walletTotal">—</b></div>
+    </div>
+    <div class="ex-wallet-actions">
+      <div class="ex-inline">
+        <input id="depositInput" class="ex-input" type="number" min="1" step="1" value="100" inputmode="numeric" aria-label="入金金额" />
+        <button type="button" id="depositBtn" class="ex-btn ex-primary">入金（欢乐分→筹码）</button>
+      </div>
+      <div class="ex-inline">
+        <input id="withdrawInput" class="ex-input" type="number" min="1" step="1" value="50" inputmode="numeric" aria-label="出金金额" />
+        <button type="button" id="withdrawBtn" class="ex-btn ex-ghost">出金（筹码→欢乐分）</button>
+      </div>
+    </div>
+    <p class="ex-msg" id="walletMsg"></p>
+  </section>
+
+  <!-- 下单 -->
+  <section class="ex-card ex-trade-card">
+    <div class="ex-tabs">
+      <button type="button" id="sideBuy" class="ex-side ex-side-buy on">买入 ↑</button>
+      <button type="button" id="sideSell" class="ex-side ex-side-sell">卖出 ↓</button>
+    </div>
+    <div class="ex-row">
+      <label class="ex-label">委托价格</label>
+      <input id="priceInput" class="ex-input" type="number" min="0.01" step="0.01" value="10.00" inputmode="decimal" />
+    </div>
+    <div class="ex-quick-price" id="priceQuick">
+      <button type="button" data-k="down">跌停</button>
+      <button type="button" data-k="-2">-2%</button>
+      <button type="button" data-k="0">现价</button>
+      <button type="button" data-k="2">+2%</button>
+      <button type="button" data-k="up">涨停</button>
+    </div>
+    <div class="ex-row">
+      <label class="ex-label">数量（股）</label>
+      <input id="qtyInput" class="ex-input" type="number" min="1" step="1" value="5" inputmode="numeric" />
+    </div>
+    <div class="ex-quick-qty" id="qtyQuick">
+      <button type="button" data-v="5">5</button>
+      <button type="button" data-v="10">10</button>
+      <button type="button" data-v="20">20</button>
+      <button type="button" data-v="50">50</button>
+      <button type="button" data-v="max">最大</button>
+    </div>
+    <div class="ex-summary" id="orderSummary">—</div>
+    <button type="button" id="orderBtn" class="ex-btn ex-primary">买入</button>
+    <p class="ex-msg" id="orderMsg"></p>
+    <p class="ex-tip">价格优先、时间优先撮合；买单按限价冻结资金，成交价优于限价时退还差额。当日买入 T+1 次日可卖。</p>
+  </section>
+
+  <!-- 我的持仓 / 委托 / 成交 -->
+  <section class="ex-card ex-position-card">
+    <div class="ex-pos-head">
+      <span>我的账户</span>
+      <span class="ex-pos-sum" id="posSum">—</span>
+    </div>
+    <div class="ex-tabs ex-subtabs" id="posTabs">
+      <button type="button" data-tab="hold" class="on">持仓</button>
+      <button type="button" data-tab="order">委托</button>
+      <button type="button" data-tab="trade">成交</button>
+    </div>
+    <div id="posList" class="ex-pos-list"><div class="ex-empty">加载中…</div></div>
+  </section>
+
+  <!-- 排行榜 -->
+  <section class="ex-card ex-board-card">
+    <div class="ex-board-head">
+      <span>🏆 财富榜</span>
+      <span class="ex-board-meta" id="boardMeta">—</span>
+    </div>
+    <div class="ex-board-list" id="boardList"><div class="ex-empty">加载中…</div></div>
+    <div class="ex-bot-dist" id="botDist"></div>
+    <p class="ex-tip">按账户总资产（现金 + 持仓市值）排名；2000 AI 散户与玩家同池竞价。</p>
+  </section>
+
+</div>
+<script src="js/exchange.js"></script>
+</body>
+</html>

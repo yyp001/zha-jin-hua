@@ -1,0 +1,1649 @@
+/* 福星战棋 · 自走棋玩法引擎（纯逻辑，浏览器 / Node 通用）
+ *
+ * 玩法机制对齐主流自走棋：商店抽卡 / 三合一升星 / 羁绊档位 / 经济利息 / 技能释放 /
+ * 装备合成 / 棋盘站位 / 自动战斗 / 血量淘汰 / 排名。
+ * 天选之人：商店随机出「天选」卡（2 星 / 额外 +1 羁绊 / 3 倍价，同时只能有一个）；
+ * 福气临门：8 名原生 5 费各有专属被动（见 FIVE_BONUS）。
+ *
+ * 数据对齐「金铲铲之战 · 天选福星（S4 命运之轮）」：58 名棋子、13 种族 + 13 职业、
+ * 官方费用与羁绊组合、官方野怪顺序（2-7 石甲虫 / 3-7 暗影狼 / 4-7 锋喙鸟 / 5-7 炼狱亚龙 …）。
+ * 数值、技能强度与美术为本作自建：不搬运任何官方立绘/模型/界面素材，英雄名与羁绊名属于
+ * Riot / 腾讯的既有 IP，仅适合个人练手与非商业用途，商用前必须自行取得授权。
+ *
+ * 单人对战 7 个 AI（不做 8 真人实时联机）。
+ * 用法：浏览器 window.TacticsEngine / Node require()
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.TacticsEngine = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ==================== 1. 羁绊（26 系 · 对齐「金铲铲之战 · 天选福星」） ====================
+  // 13 种族 + 13 职业，名称、档位与官方一致；数值是本作的落地实现。
+  // official = 官方效果原文（用于图鉴展示）；note = 本作的简化说明（有简化才写）。
+  const TRAITS = {
+    // ---------------- 种族 13 ----------------
+    sanguo:      { name: '三国猛将', icon: '🀄', tiers: [3, 6, 9], eff: { hp: [0.12, 0.25, 0.45], sp: [0.12, 0.25, 0.45] },
+                   official: '三国猛将拥有额外生命值与法术强度，并且每赢下一场战斗提升 10%，最多叠加 5 次',
+                   note: '本作按档位给固定生命 / 法强，未做「每胜叠加」' },
+    xinghong:    { name: '腥红之月', icon: '🌑', tiers: [3, 6, 9], eff: { hp: [0.10, 0.20, 0.35], shield: [0.10, 0.18, 0.30] },
+                   official: '队伍损失 50% 生命值后，召唤暴君加里奥砸向敌人最密集处；档位越高加里奥越强',
+                   note: '本作不召唤加里奥，改为全队生命加成 + 开局护盾' },
+    yeyou:       { name: '灵魂莲华夜幽', icon: '🌙', tiers: [2, 4, 6], eff: { sp: [0.20, 0.40, 0.70] },
+                   official: '提升全队法术强度，夜幽英雄自身额外获得更多法强' },
+    mingzhou:    { name: '灵魂莲华明昼', icon: '🌸', tiers: [2, 4, 6], eff: { as: [0.15, 0.28, 0.45] },
+                   official: '明昼英雄释放技能时，会按消耗法力值为全队提供攻速',
+                   note: '本作简化为常驻攻速加成' },
+    yueshen:     { name: '月神', icon: '🌕', tiers: [3], eff: { hp: [0.25], crit: [0.10], sp: [0.20] },
+                   official: '战斗中，星级最低的月神英雄提升 1 星',
+                   note: '本作不改变星级，改为月神单位生命 / 暴击 / 法强加成' },
+    senlin:      { name: '永恒之森', icon: '🌳', tiers: [3, 6, 9], eff: { armor: [0.20, 0.35, 0.55], atk: [0.06, 0.12, 0.20] },
+                   official: '每过 2 秒，永恒之森英雄获得护甲、魔抗、攻击力与法强，最多叠加 5 层',
+                   note: '本作简化为开战即生效的固定双抗与攻击加成' },
+    tianshen:    { name: '天神', icon: '⚡', tiers: [2, 4, 6, 8], eff: { dr: [0.10, 0.18, 0.26, 0.35], sp: [0.05, 0.10, 0.15, 0.22] },
+                   official: '攻击 6 次或生命值低于 50% 后飞升，获得伤害减免并造成额外真实伤害',
+                   note: '本作简化为常驻减伤与法强（未做飞升触发）' },
+    yujianxian:  { name: '玉剑仙', icon: '🗡️', tiers: [2, 4, 6], eff: { mana: [15, 30, 50] },
+                   official: '玉剑仙获得额外的法力值生成',
+                   note: '本作简化为开局法力值' },
+    fuxing:      { name: '福星', icon: '🧧', tiers: [3, 6], eff: { fortune: [1, 2] },
+                   official: '赢下一场对抗玩家的战斗后获得战利品法球；越久没拿到法球，掉落越丰厚（6 福星每次胜利额外掉落稀有法球）' },
+    ninja:       { name: '忍者', icon: '🥷', tiers: [1, 4], eff: { atk: [0.25, 0.55], sp: [0.25, 0.55] },
+                   official: '忍者获得额外攻击力与法术强度' },
+    bawang:      { name: '霸王', icon: '👑', tiers: [1], eff: { hp: [0.20], dr: [0.08] },
+                   official: '专属羁绊：瑟提做完俯卧撑后造成真实伤害' },
+    xiaoxiong:   { name: '枭雄', icon: '🏜️', tiers: [1], eff: { atk: [0.12], sp: [0.25] },
+                   official: '专属羁绊：阿兹尔可提前部署沙兵' },
+    tiansha:     { name: '天煞', icon: '😈', tiers: [1], eff: { atk: [0.18], crit: [0.15] },
+                   official: '专属羁绊：凯隐可在暗影刺客与暗影杀手形态间切换' },
+    // ---------------- 职业 13 ----------------
+    cike:        { name: '刺客', icon: '🔪', tiers: [2, 4, 6], eff: { crit: [0.15, 0.30, 0.50], critdmg: [0.20, 0.40, 0.70] },
+                   official: '开局跳到敌方后排；刺客的技能可以暴击，并获得额外暴击率与暴击伤害',
+                   note: '本作不做跳后排，保留暴击率 / 暴击伤害' },
+    doushi:      { name: '斗士', icon: '💪', tiers: [2, 4, 6, 8], eff: { hp: [0.15, 0.30, 0.50, 0.80] },
+                   official: '斗士获得额外生命值（8 斗士 +1800 生命）' },
+    juedou:      { name: '决斗大师', icon: '🌀', tiers: [2, 4, 6, 8], eff: { as: [0.15, 0.30, 0.50, 0.80] },
+                   official: '决斗大师移动更快，攻击会叠加攻速，最多 8 层',
+                   note: '本作简化为常驻攻速加成' },
+    lieren:      { name: '猎人', icon: '🏹', tiers: [2, 3, 4, 5], eff: { atk: [0.10, 0.18, 0.28, 0.42] },
+                   official: '每隔数秒，所有猎人集火生命值百分比最低的敌人并造成额外伤害',
+                   special: 'hunter' },
+    mishu:       { name: '秘术师', icon: '🔮', tiers: [2, 3, 4], eff: { dr: [0.08, 0.13, 0.20] },
+                   official: '所有友军获得魔抗',
+                   note: '本作无魔抗属性，折算为全队减伤' },
+    mofashi:     { name: '魔法师', icon: '✨', tiers: [3, 6, 9], eff: { sp: [0.10, 0.20, 0.35] },
+                   official: '魔法师可以双重施法，并拥有修正过的法术强度',
+                   special: 'doubleCast' },
+    shendun:     { name: '神盾使', icon: '🛡️', tiers: [2, 4, 6], eff: { shield: [0.12, 0.20, 0.32] },
+                   official: '战斗开始时为自己与周围友军提供护盾，作用于神盾使自身时效果提升 50%',
+                   special: 'startShield' },
+    shenshe:     { name: '神射手', icon: '🎯', tiers: [2, 4, 6], eff: { atk: [0.10, 0.20, 0.35] },
+                   official: '神射手的攻击与技能会弹射到额外目标，弹射伤害降低',
+                   special: 'ricochet' },
+    zhongzhuang: { name: '重装战士', icon: '🧱', tiers: [2, 4, 6], eff: { armor: [0.25, 0.55, 0.95] },
+                   official: '重装战士获得额外护甲' },
+    zongshi:     { name: '宗师', icon: '🧘', tiers: [2, 3, 4], eff: { as: [0.10, 0.18, 0.28], enemyAs: [0.15, 0.25, 0.40] },
+                   official: '战斗开始时，宗师会降低所有敌人的攻击速度' },
+    yaoguang:    { name: '耀光使', icon: '☀️', tiers: [2, 4], eff: { sp: [0.15, 0.30] },
+                   official: '耀光使的技能会降低命中敌人的攻击力',
+                   note: '本作简化为法强加成，未实现降攻' },
+    yeying:      { name: '夜影', icon: '🌘', tiers: [2, 3, 4], eff: { crit: [0.10, 0.20, 0.35] },
+                   official: '每 3 次攻击，夜影会进入潜行并造成额外魔法伤害',
+                   note: '本作简化为暴击率加成，未实现潜行' },
+    langren:     { name: '浪人', icon: '🌊', tiers: [1, 2], eff: { shield: [0.50, 0.90] },
+                   official: '战斗开始时，若浪人周围没有友军，则获得相当于最大生命值的护盾（2 浪人额外获得吸血）',
+                   special: 'startShield' },
+  };
+
+  // 技能工厂：type = aoe 全体 / single 单体 / heal 治疗 / shield 护盾 / buff 增益 / stun 眩晕
+  const S = (name, type, power, mana, desc) => ({ name, type, power, mana, desc });
+
+  // ==================== 2. 棋子池（58 名 · 对齐「天选福星」费用与羁绊） ====================
+  // 一条数据 = [key, 名字, 费用, 羁绊, 定位, 技能名, 技能类型, 攻击距离]
+  // 数值按 费用 × 定位 派生（自走棋的通用做法：同费同定位身板接近，靠技能与羁绊拉开差距）。
+  const COST_BASE = [
+    null,
+    { hp: 640, atk: 52, armor: 24 },
+    { hp: 790, atk: 64, armor: 30 },
+    { hp: 960, atk: 80, armor: 36 },
+    { hp: 1180, atk: 104, armor: 44 },
+    { hp: 1450, atk: 132, armor: 52 },
+  ];
+  const ROLE_BASE = {
+    tank:    { hp: 1.32, atk: 0.80, armor: 1.40, crit: 0.05 },
+    bruiser: { hp: 1.14, atk: 0.96, armor: 1.10, crit: 0.05 },
+    dps:     { hp: 0.90, atk: 1.12, armor: 0.95, crit: 0.10 },
+    mage:    { hp: 0.80, atk: 0.92, armor: 0.85, crit: 0.05 },
+    assn:    { hp: 0.78, atk: 1.20, armor: 0.85, crit: 0.15 },
+    support: { hp: 0.88, atk: 0.86, armor: 0.92, crit: 0.05 },
+    ranged:  { hp: 0.82, atk: 1.06, armor: 0.88, crit: 0.10 },
+  };
+  const SKILL_MANA = { aoe: 75, single: 55, heal: 65, shield: 65, buff: 75, stun: 80 };
+  function skillPower(type, cost) {
+    if (type === 'single') return +(1.55 + 0.30 * cost).toFixed(2);
+    if (type === 'aoe') return +(0.75 + 0.16 * cost).toFixed(2);
+    if (type === 'heal') return +(0.18 + 0.055 * cost).toFixed(3);
+    if (type === 'shield') return +(0.24 + 0.05 * cost).toFixed(3);
+    if (type === 'buff') return +(0.07 + 0.03 * cost).toFixed(3);
+    return +(1.4 + 0.30 * cost).toFixed(1);   // stun：秒数
+  }
+  function skillDesc(type, power) {
+    if (type === 'single') return `对目标造成 ${Math.round(power * 100)}% 伤害`;
+    if (type === 'aoe') return `横扫全体，造成 ${Math.round(power * 100)}% 伤害`;
+    if (type === 'heal') return `治疗生命值最低的友军 ${Math.round(power * 100)}% 最大生命`;
+    if (type === 'shield') return `获得 ${Math.round(power * 100)}% 最大生命护盾`;
+    if (type === 'buff') return `全队攻击力 +${Math.round(power * 100)}%（本场持续）`;
+    return `击晕目标 ${power} 秒并造成伤害`;
+  }
+
+  const UNIT_SPEC = [
+    // ---- 1 费（13）----
+    ['tamu', '塔姆', 1, ['fuxing', 'doushi'], 'tank', '厚实表皮', 'shield', 1],
+    ['dianna', '黛安娜', 1, ['yueshen', 'cike'], 'assn', '苍白之瀑', 'shield', 1],
+    ['yilisi', '伊莉丝', 1, ['xinghong', 'shendun'], 'bruiser', '蜘蛛形态', 'single', 1],
+    ['feiaona', '菲奥娜', 1, ['yujianxian', 'juedou'], 'assn', '劳伦特心眼刀', 'single', 1],
+    ['gailun', '盖伦', 1, ['sanguo', 'zhongzhuang'], 'tank', '审判', 'aoe', 1],
+    ['lisangzhuo', '丽桑卓', 1, ['yueshen', 'yaoguang'], 'mage', '冰霜之墓', 'aoe', 3],
+    ['maokai', '茂凯', 1, ['senlin', 'doushi'], 'tank', '扭曲突刺', 'stun', 1],
+    ['namei', '娜美', 1, ['yujianxian', 'mofashi'], 'mage', '碧波之牢', 'stun', 3],
+    ['naideli', '奈德丽', 1, ['sanguo', 'shenshe'], 'ranged', '标枪投掷', 'single', 3],
+    ['cuisite', '崔斯特', 1, ['xinghong', 'mofashi'], 'mage', '选牌', 'single', 3],
+    ['weien', '薇恩', 1, ['yeyou', 'shenshe'], 'ranged', '圣银弩箭', 'single', 3],
+    ['sunwukong', '孙悟空', 1, ['tianshen', 'zhongzhuang'], 'bruiser', '粉碎打击', 'stun', 1],
+    ['yasuo', '亚索', 1, ['langren', 'juedou'], 'dps', '踏前斩', 'single', 1],
+    // ---- 2 费（13）----
+    ['anni', '安妮', 2, ['fuxing', 'mofashi'], 'mage', '爆裂护盾', 'aoe', 2],
+    ['efeilius', '厄斐琉斯', 2, ['yueshen', 'lieren'], 'ranged', '暗夜武器', 'buff', 3],
+    ['hekalimu', '赫卡里姆', 2, ['senlin', 'zhongzhuang'], 'tank', '灵魂震荡', 'aoe', 1],
+    ['jiana', '迦娜', 2, ['yujianxian', 'mishu'], 'support', '复苏季风', 'shield', 3],
+    ['jiawensishi', '嘉文四世', 2, ['sanguo', 'shendun'], 'bruiser', '巨龙撞击', 'stun', 1],
+    ['jiaakesi', '贾克斯', 2, ['tianshen', 'juedou'], 'dps', '反击风暴', 'shield', 1],
+    ['lulu', '璐璐', 2, ['senlin', 'mofashi'], 'support', '狂野生长', 'heal', 3],
+    ['paike', '派克', 2, ['xinghong', 'cike'], 'assn', '魅影浪洄', 'stun', 1],
+    ['sailasi', '塞拉斯', 2, ['yueshen', 'doushi'], 'bruiser', '其人之道', 'single', 1],
+    ['timo', '提莫', 2, ['mingzhou', 'shenshe'], 'ranged', '致盲吹箭', 'single', 3],
+    ['chuishi', '锤石', 2, ['yeyou', 'zhongzhuang'], 'tank', '魂引之灯', 'shield', 1],
+    ['wei', '蔚', 2, ['sanguo', 'doushi'], 'bruiser', '透体之劲', 'single', 1],
+    ['jie', '劫', 2, ['ninja', 'yeying'], 'assn', '影奥义·鬼斩', 'single', 1],
+    // ---- 3 费（13）----
+    ['akali', '阿卡丽', 3, ['ninja', 'cike'], 'assn', '五点射击', 'single', 1],
+    ['yifulin', '伊芙琳', 3, ['xinghong', 'yeying'], 'assn', '最后一吻', 'single', 1],
+    ['airuiliya', '艾瑞莉娅', 3, ['yujianxian', 'tianshen', 'zongshi'], 'dps', '利刃冲击', 'single', 1],
+    ['jinx', '金克丝', 3, ['fuxing', 'shenshe'], 'ranged', '究极爆弹', 'aoe', 3],
+    ['kalishita', '卡莉斯塔', 3, ['xinghong', 'juedou'], 'ranged', '撕裂', 'single', 3],
+    ['katelinnuo', '卡特琳娜', 3, ['sanguo', 'fuxing', 'cike'], 'assn', '死亡莲华', 'aoe', 1],
+    ['kainan', '凯南', 3, ['ninja', 'shendun'], 'mage', '万雷天牢引', 'aoe', 2],
+    ['qianjue', '千珏', 3, ['mingzhou', 'lieren'], 'ranged', '狼灵狂热', 'single', 3],
+    ['lakesi', '拉克丝', 3, ['tianshen', 'yaoguang'], 'mage', '终极闪光', 'aoe', 3],
+    ['nunu', '努努', 3, ['senlin', 'doushi'], 'tank', '吞噬', 'single', 1],
+    ['weijia', '维迦', 3, ['senlin', 'mofashi'], 'mage', '能量爆裂', 'single', 3],
+    ['zhaoxin', '赵信', 3, ['sanguo', 'juedou'], 'dps', '新月护卫', 'shield', 1],
+    ['youmi', '悠米', 3, ['mingzhou', 'mishu'], 'support', '旺盛精力', 'heal', 3],
+    // ---- 4 费（11）----
+    ['yatuokexi', '亚托克斯', 4, ['xinghong', 'zhongzhuang'], 'tank', '暗裔利刃', 'stun', 1],
+    ['ahu', '阿狸', 4, ['mingzhou', 'mofashi'], 'mage', '妖异狐火', 'aoe', 3],
+    ['aishi', '艾希', 4, ['senlin', 'lieren'], 'ranged', '魔法水晶箭', 'single', 3],
+    ['kaxiao', '卡西奥佩娅', 4, ['yeyou', 'mishu'], 'mage', '石化凝视', 'aoe', 3],
+    ['jin', '烬', 4, ['xinghong', 'shenshe'], 'ranged', '完美谢幕', 'single', 3],
+    ['moganna', '莫甘娜', 4, ['yujianxian', 'yaoguang'], 'mage', '灵魂镣铐', 'aoe', 3],
+    ['ruiwen', '锐雯', 4, ['yeyou', 'shendun'], 'dps', '折翼之舞', 'shield', 1],
+    ['sezhuangni', '瑟庄妮', 4, ['fuxing', 'zhongzhuang'], 'tank', '极寒之刃', 'stun', 1],
+    ['shen', '慎', 4, ['ninja', 'zongshi', 'mishu'], 'tank', '奥义·影缚', 'shield', 1],
+    ['tailong', '泰隆', 4, ['yujianxian', 'cike'], 'assn', '斩草除根', 'single', 1],
+    ['wolike', '沃里克', 4, ['tianshen', 'doushi', 'lieren'], 'bruiser', '无尽束缚', 'single', 1],
+    // ---- 5 费（8）----
+    ['azier', '阿兹尔', 5, ['sanguo', 'shendun', 'xiaoxiong'], 'mage', '沙兵现身', 'aoe', 3],
+    ['yizeruier', '伊泽瑞尔', 5, ['senlin', 'yaoguang'], 'ranged', '精准弹幕', 'aoe', 3],
+    ['kaiyin', '凯隐', 5, ['tiansha', 'yeying'], 'assn', '暗影侵掠', 'single', 1],
+    ['liqing', '李青', 5, ['tianshen', 'juedou'], 'dps', '猛龙摆尾', 'stun', 1],
+    ['liliya', '莉莉娅', 5, ['yeyou', 'mofashi'], 'mage', '梦满枝', 'aoe', 3],
+    ['seti', '瑟提', 5, ['bawang', 'doushi'], 'tank', '叹为观止', 'aoe', 1],
+    ['yongen', '永恩', 5, ['langren', 'zongshi'], 'dps', '封尘绝念斩', 'single', 1],
+    ['jilan', '基兰', 5, ['xinghong', 'mishu'], 'support', '时光倒流', 'heal', 3],
+  ];
+
+  const UNITS = {};
+  UNIT_SPEC.forEach((row) => {
+    const key = row[0], name = row[1], cost = row[2], traits = row[3];
+    const role = row[4], skName = row[5], skType = row[6], range = row[7] || 1;
+    const base = COST_BASE[cost] || COST_BASE[1];
+    const rb = ROLE_BASE[role] || ROLE_BASE.bruiser;
+    const power = skillPower(skType, cost);
+    UNITS[key] = {
+      name: name, role: role, cost: cost, traits: traits.slice(), range: range,
+      hp: Math.round(base.hp * rb.hp),
+      atk: Math.round(base.atk * rb.atk),
+      armor: Math.round(base.armor * rb.armor),
+      crit: rb.crit,
+      skill: S(skName, skType, power, Math.max(40, (SKILL_MANA[skType] || 70) - cost * 2), skillDesc(skType, power)),
+    };
+  });
+
+  // ==================== 2.5 福气临门（5 费专属强化） ====================
+  // 恭喜发财模式里，原生 5 费棋子各自带一个专属被动。名称取本作自己的叫法，
+  // 效果按本作的简化战斗模型重新设计（不搬运官方逐条数值）。
+  const FIVE_BONUS = {
+    azier:     { name: '沙兵列阵', desc: '每次施法后，全队攻速 +8%（每名友军最多叠 4 层）' },
+    yizeruier: { name: '弹幕回响', desc: '每次施法后，全队回复 25 法力' },
+    kaiyin:    { name: '暗影收割', desc: '每击杀一个敌人，攻击力 +20%（最多 5 层）' },
+    liqing:    { name: '神龙之怒', desc: '技能命中时把目标踢回其最后一排，并追加 40% 攻击的真实伤害' },
+    liliya:    { name: '沉眠之梦', desc: '技能命中使所有目标沉睡 1.5 秒' },
+    seti:      { name: '霸王之躯', desc: '生命首次低于 50% 时，获得 35% 最大生命护盾并 +25% 攻击' },
+    yongen:    { name: '绝念追击', desc: '击杀敌人后立刻再施放一次技能（每场最多 2 次）' },
+    jilan:     { name: '时间馈赠', desc: '每场第一次有友军阵亡时，以 40% 生命将其复活' },
+  };
+
+  // ==================== 3. 装备（8 基础 + 合成大件） ====================
+  const ITEMS = {
+    sword: { name: '暴风大剑', icon: '🗡', stat: { atk: 12 } },
+    bow:   { name: '反曲之弓', icon: '🏹', stat: { crit: 0.12 } },
+    rod:   { name: '无用大棒', icon: '🪄', stat: { sp: 0.15 } },
+    tear:  { name: '女神之泪', icon: '💧', stat: { mana: 20 } },
+    belt:  { name: '巨人腰带', icon: '🎽', stat: { hp: 180 } },
+    cloak: { name: '负极斗篷', icon: '🧥', stat: { armor: 18 } },
+    glove: { name: '拳套',     icon: '🧤', stat: { as: 0.10 } },
+    vest:  { name: '锁子甲',   icon: '🛡', stat: { hp: 120, armor: 12 } },
+    spatula: { name: '金铲铲', icon: '🥄', stat: { hp: 60 } },
+  };
+  // 两件基础装合成的成品表（key 按字母序：belt < bow < cloak < glove < rod < sword < tear < vest）
+  // 8 种基础装两两组合共 36 种成品，全部命名（不再退化成「铁剑+反曲弓」的属性叠加）
+  const CRAFT = {
+    'belt+belt':   { name: '狂徒铠甲',   icon: '💪', stat: { hp: 480 } },
+    'belt+bow':    { name: '猎手腰带',   icon: '🏹', stat: { hp: 200, crit: 0.20 } },
+    'belt+cloak':  { name: '铁壁',       icon: '🧱', stat: { hp: 260, armor: 28 } },
+    'belt+glove':  { name: '快手腰带',   icon: '🧤', stat: { hp: 220, as: 0.15 } },
+    'belt+rod':    { name: '法血石',     icon: '🪄', stat: { hp: 220, sp: 0.20 } },
+    'belt+sword':  { name: '血刃',       icon: '🗡️', stat: { atk: 25, hp: 220 } },
+    'belt+tear':   { name: '灵泉腰带',   icon: '💧', stat: { hp: 200, mana: 30 } },
+    'belt+vest':   { name: '重装',       icon: '🛡', stat: { hp: 380, armor: 25 } },
+    'bow+bow':     { name: '轻语',       icon: '🏹', stat: { crit: 0.30 } },
+    'bow+cloak':   { name: '游侠披风',   icon: '🧥', stat: { crit: 0.18, armor: 25 } },
+    'bow+glove':   { name: '千机',       icon: '🎯', stat: { crit: 0.20, as: 0.20 } },
+    'bow+rod':     { name: '灵弓',       icon: '✨', stat: { crit: 0.15, sp: 0.25 } },
+    'bow+sword':   { name: '破军',       icon: '🎯', stat: { atk: 20, crit: 0.25 } },
+    'bow+tear':    { name: '追星',       icon: '🌠', stat: { crit: 0.15, mana: 28 } },
+    'bow+vest':    { name: '疾影甲',     icon: '🥋', stat: { crit: 0.15, hp: 200, armor: 15 } },
+    'cloak+cloak': { name: '龙牙',       icon: '🐉', stat: { armor: 45 } },
+    'cloak+glove': { name: '影舞',       icon: '🌪', stat: { armor: 25, as: 0.18 } },
+    'cloak+rod':   { name: '法袍',       icon: '📜', stat: { armor: 25, sp: 0.22 } },
+    'cloak+sword': { name: '坚刃',       icon: '🔱', stat: { atk: 20, armor: 25 } },
+    'cloak+tear':  { name: '静心斗篷',   icon: '🧘', stat: { armor: 25, mana: 30 } },
+    'cloak+vest':  { name: '玄甲',       icon: '🏯', stat: { armor: 40, hp: 240 } },
+    'glove+glove': { name: '疾风拳套',   icon: '🥊', stat: { as: 0.30 } },
+    'glove+rod':   { name: '灵巧法印',   icon: '🌀', stat: { as: 0.15, sp: 0.22 } },
+    'glove+sword': { name: '追风剑',     icon: '⚡', stat: { as: 0.15, atk: 22 } },
+    'glove+tear':  { name: '快手灵符',   icon: '🔖', stat: { as: 0.15, mana: 28 } },
+    'glove+vest':  { name: '轻甲拳',     icon: '🤜', stat: { as: 0.15, hp: 200, armor: 15 } },
+    'rod+rod':     { name: '法神之杖',   icon: '✨', stat: { sp: 0.55 } },
+    'rod+sword':   { name: '魔剑',       icon: '🗡️', stat: { sp: 0.20, atk: 25 } },
+    'rod+tear':    { name: '工匠锤',     icon: '🔨', stat: { sp: 0.25, mana: 25 } },
+    'rod+vest':    { name: '法甲',       icon: '🔮', stat: { sp: 0.20, hp: 200, armor: 15 } },
+    'sword+sword': { name: '巨剑',       icon: '⚔️', stat: { atk: 40 } },
+    'sword+tear':  { name: '蓝刃',       icon: '🌊', stat: { atk: 22, mana: 25 } },
+    'sword+vest':  { name: '战甲刃',     icon: '⚔️', stat: { atk: 20, hp: 180, armor: 18 } },
+    'tear+tear':   { name: '蓝霸符',     icon: '💠', stat: { mana: 50 } },
+    'tear+vest':   { name: '灵甲',       icon: '🔷', stat: { mana: 30, hp: 180, armor: 15 } },
+    'vest+vest':   { name: '重甲',       icon: '🏰', stat: { hp: 260, armor: 30 } },
+    // ---- 金铲铲转职纹章：给携带者额外 +1 个羁绊（名称与官方 S4 转职表一致）----
+    'belt+spatula':   { name: '斗士纹章',   icon: '💪', trait: 'doushi',      stat: {} },
+    'bow+spatula':    { name: '神射手纹章', icon: '🎯', trait: 'shenshe',     stat: {} },
+    'cloak+spatula':  { name: '秘术师纹章', icon: '🔮', trait: 'mishu',       stat: {} },
+    'glove+spatula':  { name: '刺客纹章',   icon: '🔪', trait: 'cike',        stat: {} },
+    'rod+spatula':    { name: '魔法师纹章', icon: '✨', trait: 'mofashi',     stat: {} },
+    'spatula+sword':  { name: '天神纹章',   icon: '⚡', trait: 'tianshen',    stat: {} },
+    'spatula+tear':   { name: '福星纹章',   icon: '🧧', trait: 'fuxing',      stat: {} },
+    'spatula+vest':   { name: '重装战士纹章', icon: '🧱', trait: 'zhongzhuang', stat: {} },
+    // 铲子 + 铲子：官方就是「自然之力」，不转职，直接 +1 上阵人口
+    'spatula+spatula':{ name: '自然之力',   icon: '🌌', pop: 1, stat: {} },
+  };
+
+
+  // ==================== 4. 江湖机遇（强化 3 选 1） ====================
+  // 机制同主流自走棋的「强化」：固定回合各给 3 个选 1，永久生效。
+  // 名称/图标/描述均为本项目原创，不复制任何商业作品的强化名与文案。
+  const AUGMENTS = {
+    tiexue:   { name: '铁血江湖', icon: '⚔️', tier: 1, desc: '全队攻击力 +18%', eff: { atk: 0.18 } },
+    tongpi:   { name: '铜皮铁骨', icon: '🛡️', tier: 1, desc: '全队生命 +20%', eff: { hp: 0.20 } },
+    qiaoshou: { name: '巧手匠人', icon: '🔧', tier: 1, desc: '全队护甲 +25%', eff: { armor: 0.25 } },
+    yanli:    { name: '眼里有活', icon: '🌀', tier: 2, desc: '全队技能强度 +30%', eff: { sp: 0.30 } },
+    zaoshi:   { name: '早市生意', icon: '💰', tier: 1, desc: '每回合额外 +3 金', eff: { gold: 3 } },
+    fenhong:  { name: '年终分红', icon: '🏦', tier: 2, desc: '利息上限 +3（每回合最多 8 金利息）', eff: { interest: 3 } },
+    shuke:    { name: '熟客打点', icon: '🎲', tier: 2, desc: '商店出高费棋子概率大幅提升', eff: { luck: 0.35 } },
+    mancang:  { name: '仓里满当', icon: '🎁', tier: 1, desc: '立刻获得 2 件随机装备', eff: { items: 2 } },
+    shaonian: { name: '少年成名', icon: '⬆️', tier: 1, desc: '立刻获得 14 点经验', eff: { xp: 14 } },
+    kulian:   { name: '苦练手速', icon: '⚡', tier: 1, desc: '全队攻速 +18%', eff: { as: 0.18 } },
+    chushou:  { name: '出手不空', icon: '🎯', tier: 2, desc: '全队暴击率 +15%', eff: { crit: 0.15 } },
+    wenqi:    { name: '稳扎稳打', icon: '🧱', tier: 2, desc: '全队受到伤害 -10%', eff: { dr: 0.10 } },
+  };
+
+  // ==================== 恭喜发财层（数据） ====================
+  // 对齐「恭喜发财」的核心爽点，名称与美术全部原创（年味神器）：
+  //   ① 开局全员送同品阶 4/5 费  ② 四费开局附赠一件神器
+  //   ③ 胖胖龙宝库（定期法球：金币 + 装备）  ④ 首次跌破 50 血送保底大球
+  const LOOT_ROUNDS = [1, 4, 7, 10, 13, 16, 19, 22, 25, 28];
+  const ARTIFACTS = {
+    tongqian:  { name: '镇店铜钱', icon: '🪙', stat: { hp: 300, armor: 25 } },
+    hongsheng: { name: '开运红绳', icon: '🧧', stat: { sp: 0.50, mana: 20 } },
+    baozhu:    { name: '爆竹筒',   icon: '🧨', stat: { atk: 40, crit: 0.15 } },
+    denglong:  { name: '走马灯',   icon: '🏮', stat: { hp: 260, sp: 0.35 } },
+    nianhua:   { name: '门神年画', icon: '🖼', stat: { armor: 40, hp: 220 } },
+    tongluo:   { name: '开道铜锣', icon: '🥁', stat: { as: 0.25, atk: 20 } },
+    suanpan:   { name: '老算盘',   icon: '🧮', stat: { sp: 0.30, mana: 30 } },
+    huxie:     { name: '虎头鞋',   icon: '👟', stat: { as: 0.20, crit: 0.12 } },
+    yasui:     { name: '压岁钱',   icon: '💰', stat: { atk: 30, crit: 0.20 } },
+    yuanbao:   { name: '金元宝',   icon: '🥇', stat: { hp: 380, atk: 25 } },
+  };
+  // 四费开局按定位配神器（近战给身板、法系给强度、刺客给暴击）
+  const ARTIFACT_FOR = {
+    yatuokexi: 'tongqian', sezhuangni: 'nianhua', shen: 'nianhua', ruiwen: 'huxie',
+    ahu: 'hongsheng', kaxiao: 'suanpan', moganna: 'hongsheng', liliya: 'suanpan',
+    aishi: 'baozhu', jin: 'baozhu', tailong: 'huxie', wolike: 'tongqian',
+  };
+
+  // ==================== 野怪（PvE 回合） ====================
+  // 对齐「金铲铲 · 福星」的野怪顺序：
+  //   1 阶段 近战小兵 / 远程小兵 / 炮车兵 → 2-7 石甲虫 → 3-7 暗影狼 → 4-7 锋喙鸟
+  //   → 5-7 炼狱亚龙 → 6-7 峡谷先锋 → 7-7 远古巨龙
+  // 数值按「前期送装备、后期压血线」设计，前 3 回合必须打得过。
+  const MONSTERS = {
+    m_jinzhan:  { name: '近战小兵', icon: '🗡', role: 'bruiser', range: 1, hp: 430,  atk: 20,  armor: 5,  crit: 0.05, skill: S('挥砍', 'single', 1.3, 90, '冲撞目标') },
+    m_yuancheng:{ name: '远程小兵', icon: '🏹', role: 'ranged',  range: 3, hp: 380,  atk: 24,  armor: 4,  crit: 0.05, skill: S('点射', 'single', 1.4, 80, '远距离点射') },
+    m_paoche:   { name: '炮车兵',   icon: '💣', role: 'ranged',  range: 3, hp: 560,  atk: 27,  armor: 6,  crit: 0.05, skill: S('攻城炮', 'aoe', 0.8, 85, '横扫全体') },
+    m_shijiachong:{ name: '石甲虫', icon: '🪲', role: 'tank',    range: 1, hp: 1100, atk: 46,  armor: 18, crit: 0.05, skill: S('甲壳冲撞', 'single', 1.5, 85, '冲撞目标') },
+    m_anyelang: { name: '暗影狼',   icon: '🐺', role: 'assn',    range: 1, hp: 1800, atk: 68,  armor: 24, crit: 0.10, skill: S('撕咬', 'single', 1.7, 80, '撕咬目标') },
+    m_fengzuiniao:{ name: '锋喙鸟', icon: '🐦', role: 'ranged',  range: 2, hp: 2400, atk: 86,  armor: 28, crit: 0.08, skill: S('俯冲啄击', 'aoe', 0.95, 80, '横扫全体') },
+    m_diyalong: { name: '炼狱亚龙', icon: '🐲', role: 'mage',    range: 2, hp: 3000, atk: 104, armor: 32, crit: 0.08, skill: S('炼狱吐息', 'aoe', 1.05, 80, '横扫全体') },
+    m_xianfeng: { name: '峡谷先锋', icon: '🦏', role: 'tank',    range: 1, hp: 3600, atk: 118, armor: 36, crit: 0.08, skill: S('破阵冲锋', 'stun', 1.6, 85, '击晕目标并造成伤害') },
+    m_yuangu:   { name: '远古巨龙', icon: '🐉', role: 'bruiser', range: 2, hp: 4400, atk: 132, armor: 40, crit: 0.10, skill: S('远古龙息', 'aoe', 1.2, 80, '横扫全体') },
+  };
+  // 野怪回合：1-3 开局三连（送装备），之后 7/11/15/19/23/27 对应 2-7 ~ 7-7
+  const MONSTER_ROUNDS = [1, 2, 3, 7, 11, 15, 19, 23, 27];
+
+  // 回合编排：选秀与机遇错开（避免同一回合两件事）
+  const AUGMENT_ROUNDS = [3, 6, 9];
+  const CAROUSEL_ROUNDS = [2, 5, 8];
+
+  const POOL_COUNT = { 1: 29, 2: 22, 3: 18, 4: 12, 5: 10 };
+  const SHOP_ODDS = {
+    1: [100, 0, 0, 0, 0], 2: [100, 0, 0, 0, 0], 3: [75, 25, 0, 0, 0],
+    4: [55, 30, 15, 0, 0], 5: [45, 33, 20, 2, 0], 6: [30, 40, 25, 5, 0],
+    7: [19, 35, 35, 10, 1], 8: [16, 20, 35, 25, 4], 9: [9, 15, 30, 30, 16],
+  };
+
+  // 天选之人：每次刷新有概率把其中一格变成天选（等级越高越容易出）
+  // 官方「天选福星」里天选出现率随等级上升，这里用同一思路自建数值。
+  const CHOSEN_ODDS = { 1: 0.30, 2: 0.32, 3: 0.35, 4: 0.38, 5: 0.42, 6: 0.48, 7: 0.55, 8: 0.62, 9: 0.70 };
+
+  const MAX_LEVEL = 9;
+  const MAX_BENCH = 9;
+  const MAX_ITEMS_PER_UNIT = 3;
+  const SHOP_SIZE = 5;
+  const REFRESH_COST = 2;
+  const XP_COST = 4;
+  const XP_PER_BUY = 4;
+  const XP_TABLE = { 1: 2, 2: 6, 3: 10, 4: 20, 5: 36, 6: 48, 7: 76, 8: 84 };
+  const STAR_MUL = { 1: 1, 2: 1.8, 3: 3.24 };
+  const BASE_HP = 100;
+  const ATTACK_TICKS = 10;
+  const MANA_PER_ATTACK = 10;
+  const MANA_PER_HIT = 5;
+
+  // ==================== 棋盘（7 列 × 4 行 × 双方，六边形 odd-r） ====================
+  // 每方 7×4 = 28 格，两方合成 7×8 的战场：
+  //   全局行 0 = 我方最后排，3 = 我方的第一排（贴近中线），4 = 敌方第一排，7 = 敌方最后排。
+  // 列用 odd-r 偏移：奇数行整体右移半格，与自走棋的六边形棋盘一致。
+  const BOARD_COLS = 7;
+  const BOARD_ROWS = 4;
+  const BOARD_CELLS = BOARD_COLS * BOARD_ROWS;
+  // 攻击距离（格数，六边形距离）。未列出的默认近战 1 格。
+  // 远程单位站在后排才能打到人，这就是「站位」的意义所在。
+  // 射程由棋子数据自带（range 字段），野怪同理；缺省近战 1 格
+  const UNIT_RANGE = {};
+  Object.keys(UNITS).forEach((k) => { if (UNITS[k].range > 1) UNIT_RANGE[k] = UNITS[k].range; });
+  Object.keys(MONSTERS).forEach((k) => { if (MONSTERS[k].range > 1) UNIT_RANGE[k] = MONSTERS[k].range; });
+  const rangeOf = (key) => UNIT_RANGE[key] || 1;
+
+  // odd-r 偏移坐标 → 立方坐标（算距离用）
+  function toCube(c, r) {
+    const x = c - ((r - (r & 1)) >> 1);
+    return { x: x, y: -x - r, z: r };
+  }
+  function hexDist(a, b) {
+    const A = toCube(a.c, a.r), B = toCube(b.c, b.r);
+    return Math.max(Math.abs(A.x - B.x), Math.abs(A.y - B.y), Math.abs(A.z - B.z));
+  }
+  function idxToPos(i) { return { c: i % BOARD_COLS, r: Math.floor(i / BOARD_COLS) }; }
+  function posToIdx(p) { return p.r * BOARD_COLS + p.c; }
+  function inBoard(p) { return !!p && p.c >= 0 && p.c < BOARD_COLS && p.r >= 0 && p.r < BOARD_ROWS; }
+  // 六邻居：odd-r 布局，奇数行与偶数行的偏移方向不同
+  const NB_EVEN = [[1, 0], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]];
+  const NB_ODD = [[1, 0], [1, -1], [0, -1], [-1, 0], [0, 1], [1, 1]];
+  function neighbors(p) {
+    const dirs = (p.r & 1) ? NB_ODD : NB_EVEN;
+    const out = [];
+    for (let i = 0; i < dirs.length; i++) {
+      const c = p.c + dirs[i][0], r = p.r + dirs[i][1];
+      if (c >= 0 && c < BOARD_COLS && r >= 0 && r < BOARD_ROWS) out.push({ c: c, r: r });
+    }
+    return out;
+  }
+  // 找一个空格：AI 与「不指定位置」的调用都走这里。
+  // 近战从前排往后找（r=3 → 0），远程优先站后排，避免开局就要走三格。
+  function firstFreeCell(board, preferBack) {
+    const rows = [];
+    for (let r = 0; r < BOARD_ROWS; r++) rows.push(r);
+    if (!preferBack) rows.reverse();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      for (let c = 0; c < BOARD_COLS; c++) {
+        if (!board.some((u) => u.pos && u.pos.c === c && u.pos.r === r)) return { c: c, r: r };
+      }
+    }
+    return null;
+  }
+
+  function makeRng(seed) {
+    let s = (seed >>> 0) || 1;
+    return function () {
+      s ^= s << 13; s >>>= 0;
+      s ^= s >>> 17;
+      s ^= s << 5; s >>>= 0;
+      return s / 4294967296;
+    };
+  }
+  function pickIndex(rng, weights) {
+    const sum = weights.reduce((a, b) => a + b, 0);
+    let r = rng() * sum;
+    for (let i = 0; i < weights.length; i++) { r -= weights[i]; if (r < 0) return i; }
+    return weights.length - 1;
+  }
+  const AI_NAMES = ['阿豹', '老六', '锅盖', '铁蛋', '小翠', '疤瘌', '二娃'];
+
+  // 两件装备合成：查表；未配置的组合按属性相加（保证任意两件都能合）
+  function craftItem(a, b) {
+    const key = [a, b].sort().join('+');
+    if (CRAFT[key]) {
+      const c = CRAFT[key];
+      return {
+        key: key, name: c.name, icon: c.icon,
+        stat: Object.assign({}, c.stat || {}),
+        emblem: !!c.trait, trait: c.trait || null,
+      };
+    }
+    const ia = ITEMS[a], ib = ITEMS[b];
+    if (!ia || !ib) return null;
+    const stat = {};
+    Object.keys(ia.stat).forEach((k) => { stat[k] = (stat[k] || 0) + ia.stat[k]; });
+    Object.keys(ib.stat).forEach((k) => { stat[k] = (stat[k] || 0) + ib.stat[k]; });
+    return { key: key, name: ia.name + '+' + ib.name, icon: '🎁', stat: stat };
+  }
+
+  function TacticsEngine(opts) {
+    const o = opts || {};
+    this.seed = o.seed || (Date.now() % 2147483647);
+    this.rng = makeRng(this.seed);
+    this.playerName = o.playerName || '玩家';
+    this.log = [];
+    this.round = 1;
+    this.phase = 'prep';
+    this.pool = {};
+    Object.keys(UNITS).forEach((k) => { this.pool[k] = POOL_COUNT[UNITS[k].cost]; });
+    this.players = [];
+    for (let i = 0; i < 8; i++) {
+      this.players.push({
+        id: i, name: i === 0 ? this.playerName : AI_NAMES[i - 1], isHuman: i === 0,
+        hp: BASE_HP, gold: 4, level: 1, xp: 0,
+        board: [], bench: [], shop: [], chosen: [], items: [], locked: false,
+        streak: 0, alive: true, rank: 0, lastOpp: null,
+        // 江湖机遇累加值（0 表示没有）：属性类为百分比，gold/interest/xp/items 为绝对值
+        aug: { atk: 0, hp: 0, armor: 0, sp: 0, as: 0, crit: 0, dr: 0, gold: 0, interest: 0, luck: 0 },
+        augments: [],
+        aiStyle: i === 0 ? null : (i % 3 === 0 ? 'eco' : (i % 3 === 1 ? 'aggro' : 'tank')),
+      });
+    }
+    this.me = this.players[0];
+    // 待处理交互（选秀 / 机遇），由前端弹出层消费；null 表示无
+    this.pending = null;
+    this.augOffer = null;
+    this.carouselPool = null;
+    this.offeredAugments = [];   // 已在本局出现过的机遇，避免重复
+  }
+
+  const baseOf = (key) => UNITS[key] || MONSTERS[key] || null;
+
+  TacticsEngine.prototype.statsOf = function (unit, activeTraits, augBonus) {
+    const base = baseOf(unit.key);
+    if (!base) return null;
+    const mul = STAR_MUL[unit.star] || 1;
+    const t = activeTraits || {};
+    let hp = base.hp * mul, atk = base.atk * mul, armor = base.armor * mul;
+    let crit = base.crit, critdmg = 1.5, sp = 1, mana = 0, asMul = 1, dr = 0;
+    (unit.items || []).forEach((it) => {
+      const s = it.stat || {};
+      if (s.atk) atk += s.atk;
+      if (s.hp) hp += s.hp;
+      if (s.armor) armor += s.armor;
+      if (s.crit) crit += s.crit;
+      if (s.sp) sp += s.sp;
+      if (s.mana) mana += s.mana;
+      if (s.as) asMul += s.as;
+    });
+    // 天选之人：除了 2 星，还额外多一点身板（本作自建：生命 +15%、攻击 +10%）
+    if (unit.chosen) { hp *= 1.15; atk *= 1.10; }
+    // 26 系羁绊统一按 TRAITS[].eff 的数值表生效（eff 里没写的属性就不影响）
+    Object.keys(t).forEach((k) => {
+      if (k.charAt(0) === '_') return;
+      const def = TRAITS[k];
+      if (!def || !def.eff) return;
+      const i = (t[k] || 0) - 1;
+      if (i < 0) return;
+      const e = def.eff;
+      if (e.hp) hp *= 1 + e.hp[i];
+      if (e.atk) atk *= 1 + e.atk[i];
+      if (e.armor) armor *= 1 + e.armor[i];
+      if (e.crit) crit += e.crit[i];
+      if (e.critdmg) critdmg += e.critdmg[i];
+      if (e.sp) sp += e.sp[i];
+      if (e.as) asMul += e.as[i];
+      if (e.dr) dr += e.dr[i];
+      if (e.mana) mana += e.mana[i];
+    });
+    // 江湖机遇：百分比直接叠加（累乘会因多档机遇叠加过度膨胀，这里用加法更可控）
+    const ab = augBonus || null;
+    if (ab) {
+      if (ab.atk) atk *= 1 + ab.atk;
+      if (ab.hp) hp *= 1 + ab.hp;
+      if (ab.armor) armor *= 1 + ab.armor;
+      if (ab.sp) sp += ab.sp;
+      if (ab.as) asMul += ab.as;
+      if (ab.crit) crit += ab.crit;
+      if (ab.dr) dr += ab.dr;
+    }
+    return {
+      hp: Math.round(hp), atk: Math.round(atk), armor: Math.round(armor),
+      crit: Math.min(0.75, crit), critdmg: critdmg, sp: sp, mana: mana, asMul: asMul, dr: dr,
+      name: base.name, role: base.role, skill: base.skill,
+    };
+  };
+
+  TacticsEngine.prototype.countTraits = function (board) {
+    const seen = {}; const cnt = {};
+    board.forEach((u) => {
+      const def = UNITS[u.key];
+      if (def) {
+        if (!seen[u.key]) {
+          seen[u.key] = 1;
+          (def.traits || []).forEach((tr) => { cnt[tr] = (cnt[tr] || 0) + 1; });
+        }
+      }
+      // 天选之人：所选羁绊额外 +1（相当于自带一件对应纹章）
+      if (u.chosen && u.chosenTrait) cnt[u.chosenTrait] = (cnt[u.chosenTrait] || 0) + 1;
+      // 转职纹章：每件给携带者额外 +1 个羁绊（不参与棋子去重）
+      (u.items || []).forEach((it) => {
+        if (it && it.emblem && it.trait) cnt[it.trait] = (cnt[it.trait] || 0) + 1;
+      });
+    });
+    return cnt;
+  };
+
+  TacticsEngine.prototype.activeTraits = function (board) {
+    const cnt = this.countTraits(board);
+    const act = {};
+    Object.keys(TRAITS).forEach((k) => {
+      const tiers = TRAITS[k].tiers;
+      let lv = 0;
+      for (let i = 0; i < tiers.length; i++) if (cnt[k] >= tiers[i]) lv = i + 1;
+      if (lv > 0) act[k] = lv;
+    });
+    act._count = cnt;
+    return act;
+  };
+
+  TacticsEngine.prototype.rollShop = function (player, isFree) {
+    if (!isFree) {
+      if (player.gold < REFRESH_COST) return { ok: false, error: '金币不足' };
+      player.gold -= REFRESH_COST;
+    }
+    let odds = SHOP_ODDS[Math.min(MAX_LEVEL, Math.max(1, player.level))];
+    const luck = (player.aug && player.aug.luck) || 0;
+    if (luck) {
+      // 「熟客打点」：把低费概率按比例搬到 4/5 费上（保留 1、2 费基本盘，否则前期直接崩）
+      const shift = Math.min(60, Math.round(luck * 100));
+      const o = odds.slice();
+      const take = Math.min(o[0], shift);
+      o[0] -= take;
+      o[3] += Math.round(take * 0.45);
+      o[4] += take - Math.round(take * 0.45);
+      odds = o;
+    }
+    const out = [];
+    player.chosen = new Array(SHOP_SIZE).fill(null);
+    for (let i = 0; i < SHOP_SIZE; i++) {
+      let costIdx = pickIndex(this.rng, odds);
+      let candidates = Object.keys(UNITS).filter((k) => UNITS[k].cost === costIdx + 1 && this.pool[k] > 0);
+      for (let c = 0; c < 5 && !candidates.length; c++) {
+        candidates = Object.keys(UNITS).filter((k) => UNITS[k].cost === c + 1 && this.pool[k] > 0);
+      }
+      if (!candidates.length) { out.push(null); continue; }
+      const key = candidates[Math.floor(this.rng() * candidates.length)];
+      this.pool[key] -= 1;
+      out.push(key);
+    }
+    // 天选之人：随机挑一格变成天选（2 星、额外 +1 羁绊、价格 ×3）
+    // 天选要占 3 张牌池（2 星），牌池不够就这轮不出天选。
+    const chOdds = CHOSEN_ODDS[Math.min(MAX_LEVEL, Math.max(1, player.level))] || 0;
+    if (this.rng() < chOdds) {
+      const slots = [];
+      out.forEach((k, i) => { if (k && (this.pool[k] || 0) >= 2 && (UNITS[k].traits || []).length) slots.push(i); });
+      if (slots.length) {
+        const si = slots[Math.floor(this.rng() * slots.length)];
+        const k = out[si];
+        const tr = UNITS[k].traits;
+        player.chosen[si] = tr[Math.floor(this.rng() * tr.length)];
+        this.pool[k] -= 2;
+      }
+    }
+    player.shop = out;
+    return { ok: true, shop: out.slice(), chosen: player.chosen.slice() };
+  };
+
+  // 商店标价：天选按 3 倍价（等同官方：2 星 + 额外羁绊，价格 ×3）
+  TacticsEngine.prototype.shopCost = function (player, i) {
+    const key = (player.shop || [])[i];
+    if (!key) return 0;
+    const base = UNITS[key].cost;
+    return (player.chosen && player.chosen[i]) ? base * 3 : base;
+  };
+
+  TacticsEngine.prototype.buy = function (player, shopIdx) {
+    const key = player.shop[shopIdx];
+    if (!key) return { ok: false, error: '该格为空' };
+    const chosenTrait = (player.chosen && player.chosen[shopIdx]) || null;
+    const cost = this.shopCost(player, shopIdx);
+    if (player.gold < cost) return { ok: false, error: chosenTrait ? `天选要 ${cost} 金` : '金币不足' };
+    player.gold -= cost;
+    player.shop[shopIdx] = null;
+    if (player.chosen) player.chosen[shopIdx] = null;
+    const res = chosenTrait
+      ? this.addUnit(player, key, [], { star: 2, chosenTrait: chosenTrait, paid: cost })
+      : this.addUnit(player, key);
+    return Object.assign({ ok: true, chosen: !!chosenTrait, price: cost }, res);
+  };
+
+  TacticsEngine.prototype.addUnit = function (player, key, items, opt) {
+    const bag = (items || []).slice();
+    const o = opt || {};
+    const unitName = (UNITS[key] && UNITS[key].name) || key;
+    const tryMerge = () => {
+      for (let star = 1; star <= 2; star++) {
+        const same = player.bench.concat(player.board).filter((u) => u.key === key && u.star === star);
+        if (same.length >= 3) {
+          let need = 3; let carry = bag.slice();
+          for (const u of same) {
+            if (need <= 0) break;
+            let idx = player.bench.indexOf(u);
+            if (idx >= 0) { player.bench.splice(idx, 1); need--; carry = carry.concat(u.items || []); continue; }
+            idx = player.board.indexOf(u);
+            if (idx >= 0) { player.board.splice(idx, 1); need--; carry = carry.concat(u.items || []); }
+          }
+          const up = { key: key, star: star + 1, items: carry.slice(0, MAX_ITEMS_PER_UNIT) };
+          // 天选标记跟着合成结果走（三合一后仍是天选）
+          const ch = same.find((u) => u.chosen) || same.find((u) => u.chosenTrait);
+          if (ch) { up.chosen = true; up.chosenTrait = ch.chosenTrait; }
+          player.bench.push(up);
+          this.log.push(`✦ ${UNITS[key].name} 合成 ${up.star} 星`);
+          return tryMerge();
+        }
+      }
+      return false;
+    };
+    // 天选之人：直接 2 星入场；同一时间只能有一个天选，旧的会退回普通棋子（保留星级）
+    if (o.chosenTrait) {
+      const all = player.bench.concat(player.board);
+      let demoted = 0;
+      all.forEach((u) => { if (u.chosen) { u.chosen = false; u.chosenTrait = null; demoted++; } });
+      if (demoted) this.log.push(`◈ 已有新天选，${demoted} 个旧天选退回普通棋子`);
+      if (player.bench.length >= MAX_BENCH) {
+        player.gold += o.paid || UNITS[key].cost * 3;
+        return { benched: false, refund: true };
+      }
+      player.bench.push({ key: key, star: o.star || 2, items: bag.slice(0, MAX_ITEMS_PER_UNIT), chosen: true, chosenTrait: o.chosenTrait });
+      this.log.push(`◈ 天选 ${unitName}（${(TRAITS[o.chosenTrait] || {}).name || o.chosenTrait}）加入备战席`);
+      tryMerge();
+      return { benched: true, chosen: true };
+    }
+    if (tryMerge()) return { merged: true };
+    if (player.bench.length >= MAX_BENCH) {
+      player.gold += UNITS[key].cost;
+      return { benched: false, refund: true };
+    }
+    player.bench.push({ key: key, star: 1, items: bag.slice(0, MAX_ITEMS_PER_UNIT) });
+    tryMerge();
+    return { benched: true };
+  };
+
+  TacticsEngine.prototype.sell = function (player, area, idx) {
+    const arr = area === 'board' ? player.board : player.bench;
+    const u = arr[idx];
+    if (!u) return { ok: false, error: '空位' };
+    const count = Math.pow(3, u.star - 1);
+    const refund = UNITS[u.key].cost * count;
+    player.gold += refund;
+    arr.splice(idx, 1);
+    this.pool[u.key] = Math.min(POOL_COUNT[UNITS[u.key].cost], (this.pool[u.key] || 0) + count);
+    (u.items || []).forEach((it) => player.items.push(it));
+    return { ok: true, refund: refund, itemsBack: (u.items || []).length };
+  };
+
+  // 上阵：slot 可传 {c,r} 坐标、0..27 一维格号，或不传（自动找空格）。
+  // 上阵人口 = 等级 + 自然之力（金铲铲 + 金铲铲）等道具给的额外人口
+  TacticsEngine.prototype.boardCap = function (player) {
+    let cap = player.level;
+    (player.board || []).forEach((u) => { (u.items || []).forEach((it) => { if (it && it.pop) cap += it.pop; }); });
+    return cap;
+  };
+
+  TacticsEngine.prototype.deploy = function (player, benchIdx, slot) {
+    const cap = this.boardCap(player);
+    if (player.board.length >= cap) return { ok: false, error: `等级 ${player.level} 最多上阵 ${cap} 个` };
+    const u = player.bench[benchIdx];
+    if (!u) return { ok: false, error: '空位' };
+    let pos = null;
+    if (slot && typeof slot === 'object' && typeof slot.c === 'number') pos = { c: slot.c | 0, r: slot.r | 0 };
+    else if (typeof slot === 'number' && slot >= 0) pos = idxToPos(slot);
+    if (pos) {
+      if (!inBoard(pos)) return { ok: false, error: '位置越界' };
+      if (player.board.some((x) => x.pos && x.pos.c === pos.c && x.pos.r === pos.r)) {
+        return { ok: false, error: '该格已有棋子' };
+      }
+    } else {
+      pos = firstFreeCell(player.board, rangeOf(u.key) > 1);
+      if (!pos) return { ok: false, error: '棋盘已满' };
+    }
+    player.bench.splice(benchIdx, 1);
+    u.pos = pos;
+    u.slot = posToIdx(pos);
+    player.board.push(u);
+    return { ok: true, pos: { c: pos.c, r: pos.r } };
+  };
+
+  // 棋盘内换位（拖动/点选两个棋子交换），两边都必须已上阵
+  TacticsEngine.prototype.swap = function (player, aIdx, bIdx) {
+    const a = player.board[aIdx], b = player.board[bIdx];
+    if (!a || !b) return { ok: false, error: '空位' };
+    const p = a.pos, q = b.pos;
+    a.pos = q; a.slot = posToIdx(q);
+    b.pos = p; b.slot = posToIdx(p);
+    return { ok: true };
+  };
+
+  TacticsEngine.prototype.undeploy = function (player, boardIdx) {
+    const u = player.board[boardIdx];
+    if (!u) return { ok: false, error: '空位' };
+    if (player.bench.length >= MAX_BENCH) return { ok: false, error: '备战席已满' };
+    player.board.splice(boardIdx, 1);
+    player.bench.push(u);
+    return { ok: true };
+  };
+
+  TacticsEngine.prototype.buyXp = function (player) {
+    if (player.level >= MAX_LEVEL) return { ok: false, error: '已满级' };
+    if (player.gold < XP_COST) return { ok: false, error: '金币不足' };
+    player.gold -= XP_COST;
+    player.xp += XP_PER_BUY;
+    while (player.level < MAX_LEVEL && player.xp >= (XP_TABLE[player.level] || 9999)) {
+      player.xp -= XP_TABLE[player.level];
+      player.level += 1;
+      this.log.push(`▲ ${player.name} 升到 ${player.level} 级`);
+    }
+    return { ok: true, level: player.level, xp: player.xp };
+  };
+
+  // 某个回合掉几件装备（0~2）
+  TacticsEngine.prototype.itemDropFor = function (round) {
+    const r = Number(round) || 1;
+    const chance = r <= 2 ? 0.30 : r <= 5 ? 0.50 : r <= 8 ? 0.62 : 0.75;
+    let n = this.rng() < chance ? 1 : 0;
+    if (r === 4 || r === 7 || r === 10) n += 1;
+    return n;
+  };
+
+  TacticsEngine.prototype.grabItem = function (player, itemKey) {
+    player.items.push({ key: itemKey, name: ITEMS[itemKey].name, icon: ITEMS[itemKey].icon, stat: Object.assign({}, ITEMS[itemKey].stat) });
+    return { ok: true };
+  };
+
+  TacticsEngine.prototype.equip = function (player, bagIdx, area, idx) {
+    const it = player.items[bagIdx];
+    if (!it) return { ok: false, error: '装备不存在' };
+    const arr = area === 'board' ? player.board : player.bench;
+    const u = arr[idx];
+    if (!u) return { ok: false, error: '空位' };
+    u.items = u.items || [];
+    if (u.items.length >= MAX_ITEMS_PER_UNIT) return { ok: false, error: '该棋子装备已满' };
+    // 任意「基础装 + 基础装」都会合成（不同件也合，与原版一致）；
+    // 成品装/纹章不再参与合成，避免拼出非法 key
+    // 只有「基础装」（在 ITEMS 表里、非神器、非纹章）才参与自动合成；
+    // 神器/成品/纹章直接占格，否则会拿神器 key 去查合成表而报「无法合成」
+    const isBase = !!ITEMS[it.key] && !it.emblem && !it.artifact;
+    const sameIdx = isBase
+      ? u.items.findIndex((x) => x && ITEMS[x.key] && !x.emblem && !x.artifact)
+      : -1;
+    if (sameIdx >= 0) {
+      const merged = craftItem(u.items[sameIdx].key, it.key);
+      if (!merged) return { ok: false, error: '无法合成' };
+      u.items.splice(sameIdx, 1);
+      u.items.push(merged);
+    } else {
+      u.items.push(it);
+    }
+    player.items.splice(bagIdx, 1);
+    return { ok: true, unit: u, crafted: sameIdx >= 0 };
+  };
+
+  TacticsEngine.prototype.unequip = function (player, area, idx, itemIdx) {
+    const arr = area === 'board' ? player.board : player.bench;
+    const u = arr[idx];
+    if (!u || !u.items || !u.items[itemIdx]) return { ok: false, error: '空位' };
+    player.items.push(u.items[itemIdx]);
+    u.items.splice(itemIdx, 1);
+    return { ok: true };
+  };
+
+  // ==================== 战斗（技能 / 装备 / 站位） ====================
+  // ==================== 战斗模拟（位置化） ====================
+  // 双方各占 7×4 半场，逐 tick 行动：射程内就打，射程外朝最近敌人走一格。
+  // 这样才有「前排挡枪、后排输出、近战要贴脸、远程要留距离」的站位博弈。
+  TacticsEngine.prototype.simulate = function (boardA, boardB, augA, augB) {
+    const mkSide = (board, tag, augBonus) => {
+      const act = this.activeTraits(board);
+      return board.map((u, i) => {
+        const s = this.statsOf(u, act, augBonus);
+        if (!s) return null;
+        const local = (u.pos && typeof u.pos.c === 'number') ? u.pos : idxToPos(u.slot != null ? u.slot : i);
+        return {
+          tag: tag, idx: i, key: u.key, star: u.star, name: s.name, role: s.role,
+          hp: s.hp, maxHp: s.hp, atk: s.atk, armor: s.armor, crit: s.crit, critdmg: s.critdmg,
+          sp: s.sp, dr: s.dr, asMul: s.asMul, range: rangeOf(u.key),
+          mana: s.mana, manaMax: (s.skill && s.skill.mana) || 100,
+          skill: s.skill, shield: 0, stunT: 0, alive: true, act: act,
+          // 福气临门：原生 5 费的专属被动（见 FIVE_BONUS）
+          five: FIVE_BONUS[u.key] || null, cost: (UNITS[u.key] || {}).cost || 0,
+          // local 坐标：r = 3 第一排（贴近中线）、0 最后排；两方语义一致
+          pos: {
+            c: Math.max(0, Math.min(BOARD_COLS - 1, local.c)),
+            r: Math.max(0, Math.min(BOARD_ROWS - 1, local.r)),
+          },
+          atkTimer: 0, atkGap: Math.max(3, Math.round(ATTACK_TICKS / s.asMul)),
+        };
+      }).filter(Boolean);
+    };
+    const A = mkSide(boardA, 'A', augA);
+    const B = mkSide(boardB, 'B', augB);
+    const actA = this.activeTraits(boardA);
+    const actB = this.activeTraits(boardB);
+
+    // ---- 开战瞬间生效的羁绊（护盾 / 降攻速）----
+    const traitDef = (key) => (baseOf(key) && baseOf(key).traits) || [];
+    // 神盾使：给自己与相邻友军套盾，自身效果 ×1.5
+    const keeperShield = (side, act) => {
+      const lv = act.shendun || 0;
+      if (!lv) return;
+      const pct = TRAITS.shendun.eff.shield[lv - 1];
+      side.forEach((u) => {
+        if (!u.alive || traitDef(u.key).indexOf('shendun') < 0) return;
+        u.shield += Math.round(u.maxHp * pct * 1.5);
+        side.forEach((x) => {
+          if (x === u || !x.alive) return;
+          if (hexDist(x.pos, u.pos) === 1) x.shield += Math.round(u.maxHp * pct);
+        });
+      });
+    };
+    // 浪人：周围没有友军才拿到护盾
+    const roninShield = (side, act) => {
+      const lv = act.langren || 0;
+      if (!lv) return;
+      const pct = TRAITS.langren.eff.shield[lv - 1];
+      side.forEach((u) => {
+        if (!u.alive || traitDef(u.key).indexOf('langren') < 0) return;
+        const alone = !side.some((x) => x !== u && x.alive && hexDist(x.pos, u.pos) === 1);
+        if (alone) u.shield += Math.round(u.maxHp * pct);
+      });
+    };
+    // 腥红之月：全队开局护盾（本作不召唤加里奥）
+    const crimsonShield = (side, act) => {
+      const lv = act.xinghong || 0;
+      if (!lv) return;
+      const pct = TRAITS.xinghong.eff.shield[lv - 1];
+      side.forEach((u) => { if (u.alive) u.shield += Math.round(u.maxHp * pct); });
+    };
+    // 宗师：开战降低敌方攻速
+    const zongshiSlow = (foeSide, act) => {
+      const lv = act.zongshi || 0;
+      if (!lv) return;
+      const cut = TRAITS.zongshi.eff.enemyAs[lv - 1];
+      foeSide.forEach((u) => {
+        u.asMul = Math.max(0.3, u.asMul * (1 - cut));
+        u.atkGap = Math.max(3, Math.round(ATTACK_TICKS / u.asMul));
+      });
+    };
+    keeperShield(A, actA); keeperShield(B, actB);
+    roninShield(A, actA); roninShield(B, actB);
+    crimsonShield(A, actA); crimsonShield(B, actB);
+    zongshiSlow(B, actA); zongshiSlow(A, actB);
+
+    // local → 全局行：A 在下半场 0..3，B 镜像到上半场 4..7
+    const toG = (tag, p) => ({ c: p.c, r: tag === 'A' ? p.r : (BOARD_ROWS - 1 - p.r) + BOARD_ROWS });
+    const kOf = (p) => p.r * BOARD_COLS + p.c;
+    const occ = { A: {}, B: {} };
+    A.forEach((u) => { occ.A[kOf(toG('A', u.pos))] = u; });
+    B.forEach((u) => { occ.B[kOf(toG('B', u.pos))] = u; });
+
+    const events = [];
+    const rng = this.rng;
+    let t = 0;
+    const MAX_T = 400;
+
+    const nearest = (foe, from) => {
+      let best = null, bd = 999;
+      for (let i = 0; i < foe.length; i++) {
+        const f = foe[i];
+        if (!f.alive) continue;
+        const d = hexDist(from, toG(f.tag, f.pos));
+        if (d < bd) { bd = d; best = f; }
+      }
+      return best ? { u: best, d: bd } : null;
+    };
+
+    const dealDamage = (att, tgt, mult, isSkill) => {
+      if (!tgt || !tgt.alive) return { dmg: 0, crit: false, dead: false };
+      const crit = !isSkill && rng() < att.crit;
+      let dmg = att.atk * mult * (crit ? att.critdmg : 1) * (isSkill ? att.sp : 1);
+      dmg = dmg * 100 / (100 + tgt.armor);
+      dmg *= (1 - tgt.dr);
+      dmg = Math.max(1, Math.round(dmg));
+      if (tgt.shield > 0) {
+        const absorb = Math.min(tgt.shield, dmg);
+        tgt.shield -= absorb;
+        dmg -= absorb;
+      }
+      tgt.hp -= dmg;
+      if (!isSkill) tgt.mana = Math.min(tgt.manaMax, tgt.mana + MANA_PER_HIT);
+      if (tgt.hp <= 0) { tgt.hp = 0; tgt.alive = false; }
+      return { dmg: dmg, crit: crit, dead: !tgt.alive };
+    };
+
+    // 朝最近敌人走一格：在六邻居里挑「离敌人最近」的空格，走不过去就原地不动
+    const stepToward = (u, foe) => {
+      const from = toG(u.tag, u.pos);
+      const near = nearest(foe, from);
+      if (!near) return null;
+      let best = null, bd = near.d;
+      neighbors(u.pos).forEach((p) => {
+        const g = toG(u.tag, p);
+        if (occ[u.tag][kOf(g)]) return;
+        let d = 999;
+        for (let i = 0; i < foe.length; i++) {
+          if (!foe[i].alive) continue;
+          const dd = hexDist(g, toG(foe[i].tag, foe[i].pos));
+          if (dd < d) d = dd;
+        }
+        if (d < bd) { bd = d; best = p; }
+      });
+      if (!best) return null;
+      delete occ[u.tag][kOf(from)];
+      u.pos = { c: best.c, r: best.r };
+      occ[u.tag][kOf(toG(u.tag, best))] = u;
+      return best;
+    };
+
+    // ---- 击杀触发（福气临门：凯隐叠攻、永恩追击）----
+    const onKill = (att, victim) => {
+      if (!att || !victim || victim.alive) return;
+      if (att.key === 'kaiyin' && (att.stacks || 0) < 5) {
+        att.stacks = (att.stacks || 0) + 1;
+        att.atk = Math.round(att.atk * 1.2);
+      }
+      if (att.key === 'yongen' && (att.extraCast || 0) < 2 && att.skill) {
+        att.extraCast = (att.extraCast || 0) + 1;
+        att.castNow = true;
+      }
+    };
+
+    // ---- 释放技能（普攻后触发；永恩追击复用同一函数）----
+    const castSkill = (u, side, foe, tgt, t) => {
+      const sk = u.skill;
+      if (!sk || !u.alive) return;
+      u.mana = 0;
+      // 魔法师：本作以「技能效果翻倍」实现双重施法
+      const dbl = (u.act && u.act.mofashi && traitDef(u.key).indexOf('mofashi') >= 0) ? 2 : 1;
+      if (sk.type === 'aoe') {
+        foe.filter((x) => x.alive).forEach((x) => {
+          const rr = dealDamage(u, x, 0.35 * sk.power * dbl, true);
+          events.push({ t: t, a: u.tag, from: u.idx, to: x.idx, dmg: rr.dmg, kind: 'skill', skill: sk.name, dead: rr.dead });
+          if (rr.dead) onKill(u, x);
+        });
+      } else if (sk.type === 'single') {
+        const rr = dealDamage(u, tgt, 0.35 * sk.power * dbl, true);
+        events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: rr.dmg, kind: 'skill', skill: sk.name, dead: rr.dead });
+        if (rr.dead) onKill(u, tgt);
+      } else if (sk.type === 'heal') {
+        const allies = side.filter((x) => x.alive).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp));
+        const t2 = allies[0];
+        if (t2) {
+          const heal = Math.round(u.maxHp * sk.power * dbl * u.sp);
+          t2.hp = Math.min(t2.maxHp, t2.hp + heal);
+          events.push({ t: t, a: u.tag, from: u.idx, to: t2.idx, dmg: heal, kind: 'heal', skill: sk.name });
+        }
+      } else if (sk.type === 'shield') {
+        u.shield += Math.round(u.maxHp * sk.power * dbl * u.sp);
+        events.push({ t: t, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'shield', skill: sk.name });
+      } else if (sk.type === 'buff') {
+        side.filter((x) => x.alive).forEach((x) => { x.atk = Math.round(x.atk * (1 + sk.power * dbl * u.sp)); });
+        events.push({ t: t, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: sk.name });
+      } else if (sk.type === 'stun') {
+        const rr = dealDamage(u, tgt, 0.35 * 1.2, true);
+        tgt.stunT = Math.round(sk.power * dbl * 10);
+        events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: rr.dmg, kind: 'stun', skill: sk.name, dead: rr.dead });
+        if (rr.dead) onKill(u, tgt);
+      }
+
+      if (!u.five) return;
+      // ---- 福气临门（5 费专属）----
+      // 阿兹尔·沙兵列阵：全队攻速 +8%，每人最多叠 4 层
+      if (u.key === 'azier') {
+        let up = 0;
+        side.forEach((x) => {
+          if (!x.alive || (x.sandStacks || 0) >= 4) return;
+          x.sandStacks = (x.sandStacks || 0) + 1;
+          x.asMul += 0.08;
+          x.atkGap = Math.max(3, Math.round(ATTACK_TICKS / x.asMul));
+          up++;
+        });
+        if (up) events.push({ t: t, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: u.five.name });
+      }
+      // 伊泽瑞尔·弹幕回响：全队回蓝
+      if (u.key === 'yizeruier') {
+        side.forEach((x) => { if (x.alive) x.mana = Math.min(x.manaMax, x.mana + 25); });
+        events.push({ t: t, a: u.tag, from: u.idx, to: u.idx, dmg: 0, kind: 'buff', skill: u.five.name });
+      }
+      // 莉莉娅·沉眠之梦：命中目标沉睡 1.5 秒
+      if (u.key === 'liliya') {
+        let slept = 0;
+        foe.forEach((x) => { if (x.alive) { x.stunT = Math.max(x.stunT, 15); slept++; } });
+        if (slept) events.push({ t: t, a: u.tag, from: u.idx, to: u.idx, kind: 'stun', skill: u.five.name });
+      }
+      // 李青·神龙之怒：把目标踢回其最后一排，并追加真实伤害（无视护甲）
+      if (u.key === 'liqing' && tgt && tgt.alive) {
+        const from = toG(tgt.tag, tgt.pos);
+        let spot = null;
+        for (let c = 0; c < BOARD_COLS && !spot; c++) {
+          const p2 = { c: c, r: 0 };
+          const held = occ[tgt.tag][kOf(toG(tgt.tag, p2))];
+          if (!held || held === tgt) spot = p2;
+        }
+        if (spot) {
+          delete occ[tgt.tag][kOf(from)];
+          tgt.pos = spot;
+          occ[tgt.tag][kOf(toG(tgt.tag, spot))] = tgt;
+        }
+        const trueDmg = Math.max(1, Math.round(u.atk * 0.4));
+        tgt.hp -= trueDmg;
+        if (tgt.hp <= 0) { tgt.hp = 0; tgt.alive = false; }
+        events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: trueDmg, kind: 'skill', skill: u.five.name, dead: !tgt.alive });
+        if (!tgt.alive) onKill(u, tgt);
+      }
+    };
+
+    // ---- 每 tick 的被动结算（福气临门）----
+    const tickPassive = (tt) => {
+      [[A, B], [B, A]].forEach((pair) => {
+        const side = pair[0];
+        // 瑟提·霸王之躯：首次半血获得护盾与攻击加成（每场一次）
+        side.forEach((u) => {
+          if (!u.alive || u.key !== 'seti' || u.setiUsed) return;
+          if (u.hp <= u.maxHp * 0.5) {
+            u.setiUsed = true;
+            u.shield += Math.round(u.maxHp * 0.35);
+            u.atk = Math.round(u.atk * 1.25);
+            events.push({ t: tt, a: u.tag, from: u.idx, to: u.idx, dmg: Math.round(u.maxHp * 0.35), kind: 'shield', skill: '霸王之躯' });
+          }
+        });
+        // 基兰·时间馈赠：每场第一次有友军阵亡时，以 40% 生命复活
+        const zl = side.find((u) => u.alive && u.key === 'jilan' && !u.reviveUsed);
+        if (!zl) return;
+        const dead = side.find((u) => !u.alive && !u.revived);
+        if (!dead) return;
+        zl.reviveUsed = true;
+        dead.revived = true;
+        dead.alive = true;
+        dead.hp = Math.max(1, Math.round(dead.maxHp * 0.4));
+        dead.shield = 0;
+        dead.stunT = 0;
+        occ[dead.tag][kOf(toG(dead.tag, dead.pos))] = dead;
+        events.push({ t: tt, a: dead.tag, from: dead.idx, to: dead.idx, dmg: dead.hp, kind: 'heal', skill: '时间馈赠' });
+      });
+    };
+
+    while (t < MAX_T && A.some((u) => u.alive) && B.some((u) => u.alive)) {
+      t += 1;
+      [[A, B], [B, A]].forEach((pair) => {
+        const side = pair[0], foe = pair[1];
+        side.forEach((u) => {
+          if (!u.alive) return;
+          if (u.stunT > 0) { u.stunT -= 1; return; }
+          u.atkTimer += 1;
+          if (u.atkTimer < u.atkGap) return;
+          const near = nearest(foe, toG(u.tag, u.pos));
+          if (!near) return;
+          // 射程外：先走位（走一格同样消耗一个攻击间隔）
+          if (near.d > u.range) {
+            u.atkTimer = 0;
+            const moved = stepToward(u, foe);
+            if (moved) {
+              events.push({ t: t, a: u.tag, from: u.idx, kind: 'move', c: moved.c, r: moved.r });
+            }
+            return;
+          }
+          u.atkTimer = 0;
+          let tgt = near.u;
+          // 猎人：射程内优先集火生命百分比最低的敌人
+          if (u.act && u.act.lieren && traitDef(u.key).indexOf('lieren') >= 0) {
+            let best = null, bp = 1.01;
+            foe.forEach((x) => {
+              if (!x.alive) return;
+              if (hexDist(toG(u.tag, u.pos), toG(x.tag, x.pos)) > u.range) return;
+              const p = x.hp / x.maxHp;
+              if (p < bp) { bp = p; best = x; }
+            });
+            if (best) tgt = best;
+          }
+          const r = dealDamage(u, tgt, 0.35, false);
+          u.mana = Math.min(u.manaMax, u.mana + MANA_PER_ATTACK);
+          if (t === 1 || r.dead || r.crit) {
+            events.push({ t: t, a: u.tag, from: u.idx, to: tgt.idx, dmg: r.dmg, crit: r.crit, dead: r.dead, kind: 'atk' });
+          }
+          // 神射手：普攻弹射到额外目标（档位 = 弹射人数，伤害 50%）
+          const ricN = (u.act && u.act.shenshe && traitDef(u.key).indexOf('shenshe') >= 0)
+            ? Math.min(3, u.act.shenshe) : 0;
+          if (ricN) {
+            let hit = 0;
+            foe.forEach((x) => {
+              if (hit >= ricN || !x.alive || x === tgt) return;
+              if (hexDist(toG(u.tag, u.pos), toG(x.tag, x.pos)) > u.range) return;
+              const rr = dealDamage(u, x, 0.35 * 0.5, false);
+              events.push({ t: t, a: u.tag, from: u.idx, to: x.idx, dmg: rr.dmg, kind: 'atk', ricochet: true, dead: rr.dead });
+              hit++;
+            });
+          }
+          if (u.mana >= u.manaMax && u.skill) castSkill(u, side, foe, tgt, t);
+          // 永恩·绝念追击：击杀后立刻再放一次（每场最多 2 次）
+          if (u.castNow) { u.castNow = false; castSkill(u, side, foe, tgt, t); }
+        });
+      });
+      tickPassive(t);
+    }
+    const aliveA = A.filter((u) => u.alive).length;
+    const aliveB = B.filter((u) => u.alive).length;
+    let winner;
+    if (aliveA !== aliveB) winner = aliveA > aliveB ? 'A' : 'B';
+    else {
+      const hpA = A.filter((u) => u.alive).reduce((s, u) => s + u.hp, 0);
+      const hpB = B.filter((u) => u.alive).reduce((s, u) => s + u.hp, 0);
+      winner = hpA >= hpB ? 'A' : 'B';
+    }
+    const survivors = winner === 'A' ? aliveA : aliveB;
+    return { winner: winner, events: events, survivors: survivors, ticks: t, A: A, B: B };
+  };
+
+  TacticsEngine.prototype.nextRound = function () {
+    // 兜底：上一回合的选秀/机遇如果玩家没点（直接又开战），自动替他选一个，
+    // 否则弹层会一直挂着、玩家白丢一次强化。
+    if (this.pending === 'augment' && this.augOffer) {
+      this.players.forEach((p) => {
+        if (p.isHuman && p.alive && !p._augPicked) this.pickAugment(p, Math.floor(this.rng() * this.augOffer.length));
+      });
+    } else if (this.pending === 'carousel' && this.carouselPool && this.carouselPool.length) {
+      this.players.forEach((p) => {
+        if (p.isHuman && p.alive && !p._carouselPicked && this.carouselPool.length) this.pickCarousel(p, 0);
+      });
+    }
+    // 兜底后可能仍挂着一个待处理环节（例如多个真人、只自动补了一部分），强制收尾
+    if (this.pending === 'carousel' && this.carouselPool) {
+      while (this.carouselPool.length) this.pickCarousel(this.players.find((p) => p.isHuman && p.alive) || this.me, 0);
+    }
+    // 清掉上一回合的临时提示（宝库/保底），前端据此判断「本回合有没有新奖励」
+    this.players.forEach((p) => { p._lastLoot = null; p._lastBall = null; p._lastFortune = null; p._lastMonster = null; });
+    const alive = this.players.filter((p) => p.alive);
+    if (alive.length <= 1) { this.phase = 'over'; return this.finish(); }
+    const pool = alive.slice();
+    pool.forEach((p) => { p.lastOpp = null; });
+    const pairs = [];
+    while (pool.length >= 2) {
+      const a = pool.shift();
+      let idx = pool.findIndex((p) => p.id !== a.lastOpp);
+      if (idx < 0) idx = 0;
+      const b = pool.splice(idx, 1)[0];
+      a.lastOpp = b.id; b.lastOpp = a.id;
+      pairs.push([a, b]);
+    }
+    const results = [];
+    if (this.isMonsterRound(this.round)) {
+      // 野怪回合：全员各打同一套野怪，不配对、不更新连胜
+      this.resolveMonsters(results);
+    } else {
+    pairs.forEach((pair) => {
+      const a = pair[0], b = pair[1];
+      const sim = this.simulate(a.board, b.board, a.aug, b.aug);
+      const winner = sim.winner === 'A' ? a : b;
+      const loser = sim.winner === 'A' ? b : a;
+      const dmg = 2 + sim.survivors;
+      loser.hp -= dmg;
+      winner.streak = winner.streak >= 0 ? winner.streak + 1 : 1;
+      loser.streak = loser.streak <= 0 ? loser.streak - 1 : -1;
+      results.push({ a: a.id, b: b.id, winner: winner.id, dmg: dmg, survivors: sim.survivors, sim: sim });
+      // ★ 恭喜发财保底：首次跌破 50 血，胖胖龙送一颗超大法球（金币 + 2 件装备）
+      if (!loser._ball50 && loser.hp <= 50 && loser.hp > 0) {
+        loser._ball50 = true;
+        loser.gold += 18;
+        for (let i = 0; i < 2; i++) {
+          const keys = Object.keys(ITEMS);
+          this.grabItem(loser, keys[Math.floor(this.rng() * keys.length)]);
+        }
+        loser._lastBall = { gold: 18, items: 2 };
+        this.log.push(`🎁 ${loser.name} 首次跌破 50 血，胖胖龙送来保底大法球（+18 金 + 2 装备）`);
+      }
+      if (loser.hp <= 0) { loser.hp = 0; loser.alive = false; }
+      // ★ 福星：败方场上福星羁绊生效 → 积攒福气；胜方有福气 → 立刻开袋
+      const lFux = this.activeTraits(loser.board).fuxing || 0;
+      if (lFux && loser.alive) loser._fortune = (loser._fortune || 0) + lFux;
+      if (winner._fortune > 0) this.openFortune(winner);
+    });
+    if (pool.length === 1) {
+      const solo = pool[0];
+      const ghost = alive.find((p) => p.id !== solo.id) || solo;
+      const sim = this.simulate(solo.board, ghost.board.map((u) => Object.assign({}, u, { items: (u.items || []).slice() })), solo.aug, ghost.aug);
+      if (sim.winner === 'B') {
+        const dmg = 2 + sim.survivors; solo.hp -= dmg;
+        if (solo.hp <= 0) { solo.hp = 0; solo.alive = false; }
+        const sf = this.activeTraits(solo.board).fuxing || 0;
+        if (sf && solo.alive) solo._fortune = (solo._fortune || 0) + sf;
+      } else if (solo._fortune > 0) {
+        this.openFortune(solo);
+      }
+      results.push({ a: solo.id, b: -1, winner: sim.winner === 'A' ? solo.id : -1, dmg: 0, survivors: sim.survivors, sim: sim });
+    }
+    }
+    this.players.filter((p) => !p.alive || p.hp <= 0).forEach((p) => {
+      if (!p.rank) p.rank = this.players.filter((x) => x.alive).length + 1;
+    });
+
+    this.players.forEach((p) => {
+      if (!p.alive) return;
+      const inc = this.incomePreview(p);
+      p.gold += inc.total;
+      p._lastGain = inc.total;
+      // ★ 恭喜发财宝库：固定回合掉战利品法球（金币 + 装备，越往后越大）
+      if (LOOT_ROUNDS.indexOf(this.round) >= 0) {
+        p._lastLoot = this.lootOrb(p, this.round);
+      }
+      // 装备掉落按阶段推进：前期少、后期多，第 4/7/10 回合保底多给一件
+      // （原版是分阶段的战利品球，这里用「概率随回合递增 + 关键回合保底」还原节奏）
+      const drops = this.itemDropFor(this.round);
+      for (let i = 0; i < drops; i++) {
+        const keys = Object.keys(ITEMS);
+        const k = keys[Math.floor(this.rng() * keys.length)];
+        this.grabItem(p, k);
+      }
+      if (!p.locked) this.rollShop(p, true);
+      if (!p.isHuman) this.aiTurn(p);
+    });
+    this.round += 1;
+    if (this.players.filter((p) => p.alive).length <= 1) { this.phase = 'over'; this.finish(); return { ok: true, results: results, round: this.round, pending: null }; }
+
+    // 回合开始前的固定环节：选秀（共享转盘抢棋子）与江湖机遇（强化 3 选 1）
+    // 两者回合错开配置，这里是「下一回合要不要弹层」的唯一入口。
+    let pending = null;
+    if (CAROUSEL_ROUNDS.indexOf(this.round) >= 0 && this.players.filter((p) => p.alive).length > 1) {
+      this.openCarousel();
+      pending = 'carousel';
+    } else if (AUGMENT_ROUNDS.indexOf(this.round) >= 0) {
+      this.offerAugments();
+      pending = 'augment';
+    }
+    return { ok: true, results: results, round: this.round, pending: pending };
+  };
+
+  // ==================== 江湖机遇（强化 3 选 1） ====================
+  TacticsEngine.prototype.offerAugments = function () {
+    const rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0);
+    const pool = rest.length >= 3 ? rest : Object.keys(AUGMENTS);
+    const picked = [];
+    const bag = pool.slice();
+    while (picked.length < 3 && bag.length) {
+      picked.push(bag.splice(Math.floor(this.rng() * bag.length), 1)[0]);
+    }
+    this.augOffer = picked;
+    picked.forEach((k) => this.offeredAugments.push(k));
+    this.pending = 'augment';
+    // 联机时可能有多个人类座位：每个真人各选一次，全部选完才收起弹层
+    this.players.forEach((p) => { p._augPicked = false; });
+    // AI 立即选（人类等前端点选）
+    this.players.forEach((p) => {
+      if (!p.alive || p.isHuman) return;
+      this.pickAugment(p, this.aiAugmentChoice(p, picked));
+    });
+    return { ok: true, offer: picked.slice() };
+  };
+
+  // AI 选机遇：按风格给权重（激进拿攻击/暴击，eco 拿经济，坦克拿生命/减伤）
+  TacticsEngine.prototype.aiAugmentChoice = function (p, offer) {
+    const styleBias = {
+      aggro: { atk: 3, crit: 3, sp: 3, as: 2, hp: 1, armor: 1, gold: 0.7, interest: 0.7, dr: 0.6 },
+      eco:   { gold: 3, interest: 3, xp: 2.5, luck: 2.5, atk: 1, hp: 1, crit: 1, armor: 1, as: 1, sp: 1, dr: 0.8 },
+      tank:  { hp: 3, armor: 3, dr: 3, atk: 1.2, crit: 1, sp: 1, as: 1, gold: 1, interest: 1 },
+    }[p.aiStyle || 'aggro'];
+    let best = 0, bestScore = -1;
+    offer.forEach((k, i) => {
+      const eff = AUGMENTS[k].eff;
+      let sc = 0;
+      Object.keys(eff).forEach((key) => { sc += (styleBias[key] || 1) * (eff[key] > 1 ? eff[key] / 10 : eff[key]); });
+      sc += this.rng() * 0.05;
+      if (sc > bestScore) { bestScore = sc; best = i; }
+    });
+    return best;
+  };
+
+  TacticsEngine.prototype.pickAugment = function (playerOrIdx, maybeIdx) {
+    // 兼容两种调用：pickAugment(idx)（单人，默认自己）与 pickAugment(player, idx)（联机指定座位）
+    const player = (typeof playerOrIdx === 'number') ? this.me : playerOrIdx;
+    const idx = (typeof playerOrIdx === 'number') ? playerOrIdx : maybeIdx;
+    if (!this.augOffer) return { ok: false, error: '当前没有机遇可选' };
+    if (!player) return { ok: false, error: '玩家不存在' };
+    if (player._augPicked) return { ok: false, error: '你已经选过了' };
+    const key = this.augOffer[idx];
+    if (!key) return { ok: false, error: '该选项不存在' };
+    const a = AUGMENTS[key];
+    const aug = player.aug || (player.aug = { atk: 0, hp: 0, armor: 0, sp: 0, as: 0, crit: 0, dr: 0, gold: 0, interest: 0, luck: 0 });
+    Object.keys(a.eff).forEach((k) => {
+      if (k === 'items') {
+        for (let i = 0; i < a.eff.items; i++) {
+          const keys = Object.keys(ITEMS);
+          const ik = keys[Math.floor(this.rng() * keys.length)];
+          this.grabItem(player, ik);
+        }
+      } else if (k === 'xp') {
+        player.xp += a.eff.xp;
+        while (player.level < MAX_LEVEL && player.xp >= (XP_TABLE[player.level] || 9999)) {
+          player.xp -= XP_TABLE[player.level];
+          player.level += 1;
+        }
+      } else {
+        aug[k] = (aug[k] || 0) + a.eff[k];
+      }
+    });
+    player.augments = player.augments || [];
+    player.augments.push({ key: key, name: a.name, icon: a.icon, desc: a.desc });
+    this.log.push(`✦ ${player.name} 选了机遇「${a.name}」`);
+    player._augPicked = true;
+    // 只有所有存活的人类都选完，才收起机遇弹层（单人时等于选完即关）
+    const humans = this.players.filter((p) => p.isHuman && p.alive);
+    if (humans.every((p) => p._augPicked)) this.pending = null;
+    return { ok: true, augment: a, waiting: this.pending === 'augment' };
+  };
+
+  // ==================== 选秀（共享转盘） ====================
+  // 一份公共池，共 8 个（棋子 + 各带 1 件装备）。人类先挑，剩余按血量从低到高分给 AI
+  // （原版是血量最低者先挑；单机人类与 AI 同池，简化为人类先挑，已在此注明）。
+  TacticsEngine.prototype.openCarousel = function () {
+    const costPool = [2, 2, 3, 3, 4, 4, 3, 2];
+    const itemKeys = Object.keys(ITEMS);
+    const pool = [];
+    for (let i = 0; i < 8; i++) {
+      let cost = costPool[i];
+      let cands = Object.keys(UNITS).filter((k) => UNITS[k].cost === cost && this.pool[k] > 0);
+      if (!cands.length) cands = Object.keys(UNITS).filter((k) => this.pool[k] > 0);
+      if (!cands.length) break;
+      const key = cands[Math.floor(this.rng() * cands.length)];
+      this.pool[key] -= 1;
+      const ik = itemKeys[Math.floor(this.rng() * itemKeys.length)];
+      pool.push({ key: key, itemKey: ik });
+    }
+    this.carouselPool = pool;
+    this.pending = 'carousel';
+    this.players.forEach((p) => { p._carouselPicked = false; });
+    return { ok: true, pool: pool.slice() };
+  };
+
+  TacticsEngine.prototype.pickCarousel = function (playerOrIdx, maybeIdx) {
+    // 兼容 pickCarousel(idx)（单人）与 pickCarousel(player, idx)（联机）
+    const player = (typeof playerOrIdx === 'number') ? this.me : playerOrIdx;
+    const idx = (typeof playerOrIdx === 'number') ? playerOrIdx : maybeIdx;
+    if (!this.carouselPool || !this.carouselPool.length) return { ok: false, error: '当前没有选秀' };
+    if (!player) return { ok: false, error: '玩家不存在' };
+    if (player._carouselPicked) return { ok: false, error: '你已经挑过了' };
+    const slot = this.carouselPool[idx];
+    if (!slot) return { ok: false, error: '该位置已空' };
+    this.carouselPool.splice(idx, 1);
+    player._carouselPicked = true;
+    const item = { key: slot.itemKey, name: ITEMS[slot.itemKey].name, icon: ITEMS[slot.itemKey].icon, stat: Object.assign({}, ITEMS[slot.itemKey].stat) };
+    const got = this.addUnit(player, slot.key, [item]);
+    // 只有所有存活的人都挑完，才把剩余分给 AI 并把弹层收起来
+    const humans = this.players.filter((p) => p.isHuman && p.alive);
+    if (!humans.every((p) => p._carouselPicked)) {
+      return { ok: true, unit: UNITS[slot.key].name, item: item.name, others: [], waiting: true, refund: !!got.refund };
+    }
+    const others = [];
+    const ais = this.players.filter((p) => !p.isHuman && p.alive).sort((a, b) => a.hp - b.hp);
+    while (this.carouselPool.length) {
+      const s2 = this.carouselPool.shift();
+      const ai = ais.find((p) => !p._carouselDone) || ais[0];
+      if (ai) {
+        ai._carouselDone = true;
+        const it2 = { key: s2.itemKey, name: ITEMS[s2.itemKey].name, icon: ITEMS[s2.itemKey].icon, stat: Object.assign({}, ITEMS[s2.itemKey].stat) };
+        this.addUnit(ai, s2.key, [it2]);
+        others.push({ name: ai.name, unit: UNITS[s2.key].name });
+      }
+    }
+    ais.forEach((p) => { p._carouselDone = false; });
+    this.carouselPool = null;
+    this.pending = null;
+    return { ok: true, unit: UNITS[slot.key].name, item: item.name, others: others, refund: !!got.refund };
+  };
+
+  TacticsEngine.prototype.aiTurn = function (p) {
+    const cap = this.boardCap(p);
+    if (p.level < 7 && p.gold >= XP_COST + 8) this.buyXp(p);
+    let guard = 0;
+    while (guard++ < 40) {
+      const options = p.shop.map((k, i) => ({ k, i, c: this.shopCost(p, i), ch: !!(p.chosen && p.chosen[i]) }))
+        .filter((x) => x.k && x.c <= p.gold);
+      if (!options.length) break;
+      // 天选优先（2 星 + 额外羁绊，等于省了 3 张牌），其余按「已有张数 + 费用」贪心
+      options.sort((x, y) => {
+        if (x.ch !== y.ch) return x.ch ? -1 : 1;
+        const sx = p.bench.concat(p.board).filter((u) => u.key === x.k).length * 10 + UNITS[x.k].cost;
+        const sy = p.bench.concat(p.board).filter((u) => u.key === y.k).length * 10 + UNITS[y.k].cost;
+        return sy - sx;
+      });
+      const pick = options[0];
+      const cost = pick.c;
+      // 经济型 AI 不砸钱买天选（三倍价太伤经济）
+      if (pick.ch && p.aiStyle === 'eco' && p.gold < 20) break;
+      if (p.aiStyle === 'eco' && p.gold - cost < 10 && p.gold >= 10) break;
+      if (p.gold - cost < 2) break;
+      this.buy(p, pick.i);
+    }
+    p.bench.slice().sort((a, b) => (UNITS[b.key].cost * b.star) - (UNITS[a.key].cost * a.star)).forEach((u) => {
+      if (p.board.length >= cap) return;
+      const idx = p.bench.indexOf(u);
+      if (idx >= 0) this.deploy(p, idx);
+    });
+    if (p.items.length && p.board.length) {
+      const target = p.board.slice().sort((a, b) => UNITS[b.key].cost - UNITS[a.key].cost)[0];
+      const ti = p.board.indexOf(target);
+      let g2 = 0;
+      while (p.items.length && g2++ < 3) this.equip(p, 0, 'board', ti);
+    }
+  };
+
+  TacticsEngine.prototype.finish = function () {
+    const rankList = this.players.slice().sort((a, b) => {
+      if (a.alive !== b.alive) return a.alive ? -1 : 1;
+      return (a.rank || 99) - (b.rank || 99);
+    });
+    rankList.forEach((p, i) => { p.rank = i + 1; });
+    return { ok: true, ranking: rankList.map((p) => ({ id: p.id, name: p.name, hp: p.hp, rank: p.rank, isHuman: p.isHuman })) };
+  };
+
+  TacticsEngine.prototype.start = function () {
+    // ★ 恭喜发财：开局全员送「同品阶」的 4 费或 5 费棋子（等阶一致，不是各抽各的）
+    //   四费开局时，棋子自带一件适配定位的神器；同时把等级提到 2，否则五费上不了场。
+    const tier = this.rng() < 0.5 ? 4 : 5;
+    this.giftTier = tier;
+    const cands = Object.keys(UNITS).filter((k) => UNITS[k].cost === tier);
+    this.players.forEach((p) => {
+      const key = cands[Math.floor(this.rng() * cands.length)];
+      let art = null;
+      if (tier === 4) {
+        const artKey = ARTIFACT_FOR[key] || Object.keys(ARTIFACTS)[Math.floor(this.rng() * Object.keys(ARTIFACTS).length)];
+        const a = ARTIFACTS[artKey];
+        art = { key: artKey, name: a.name, icon: a.icon, stat: Object.assign({}, a.stat), artifact: true };
+      }
+      this.addUnit(p, key, art ? [art] : []);
+      if (p.level < 2) { p.level = 2; p.xp = 0; }
+      // 开局赠送的棋子直接上场：第 1 回合就是野怪，不能让玩家先手忙脚乱
+      if (p.bench.length) this.deploy(p, p.bench.length - 1, null);
+      p._gift = { key: key, name: UNITS[key].name, tier: tier, artifact: art ? art.name : null };
+      this.rollShop(p, true);
+      // 起手给 1 件基础装备
+      const keys = Object.keys(ITEMS);
+      const k = keys[Math.floor(this.rng() * keys.length)];
+      p.items.push({ key: k, name: ITEMS[k].name, icon: ITEMS[k].icon, stat: Object.assign({}, ITEMS[k].stat) });
+      if (!p.isHuman) this.aiTurn(p);
+    });
+    this.log.push(`🎊 恭喜发财：本局开局品阶 ${tier} 费，全员各得一张 ${tier} 费${tier === 4 ? '（自带神器）' : ''}`);
+    return { ok: true, round: this.round, giftTier: tier };
+  };
+
+  // 胖胖龙宝库：回合越往后法球越大（金币 + 装备）
+  TacticsEngine.prototype.lootOrb = function (player, round) {
+    const r = Number(round) || 1;
+    const tier = r <= 4 ? 1 : r <= 10 ? 2 : 3;
+    const gold = [0, 8, 14, 20][tier];
+    let n = tier === 1 ? 1 : (tier === 2 ? (this.rng() < 0.5 ? 2 : 1) : 2);
+    player.gold += gold;
+    for (let i = 0; i < n; i++) {
+      const keys = Object.keys(ITEMS);
+      this.grabItem(player, keys[Math.floor(this.rng() * keys.length)]);
+    }
+    return { tier: tier, gold: gold, items: n };
+  };
+
+  // 野怪回合结算：赢→金币+装备；输→掉血（不影响连胜/连败）
+  TacticsEngine.prototype.resolveMonsters = function (results) {
+    const mb = this.monsterBoard(this.round);
+    const goldBase = this.round <= 3 ? 2 : (this.round <= 11 ? 3 : 4);
+    const itemN = this.round <= 3 ? 2 : 1;
+    this.players.filter((p) => p.alive).forEach((p) => {
+      const foe = mb.map((u) => Object.assign({}, u, { items: [] }));
+      const sim = this.simulate(p.board, foe, p.aug, null);
+      const win = sim.winner === 'A';
+      let gold = 0, items = 0, dmg = 0;
+      if (win) {
+        gold = goldBase;
+        p.gold += gold;
+        items = itemN;
+        for (let i = 0; i < items; i++) {
+          const keys = Object.keys(ITEMS);
+          this.grabItem(p, keys[Math.floor(this.rng() * keys.length)]);
+        }
+      } else {
+        dmg = Math.min(8, 2 + Math.floor(this.round / 6));
+        p.hp -= dmg;
+        if (p.hp <= 0) { p.hp = 0; p.alive = false; }
+      }
+      p._lastMonster = { win: win, gold: gold, items: items, dmg: dmg };
+      results.push({
+        a: p.id, b: -1, winner: win ? p.id : -1, dmg: dmg,
+        survivors: sim.survivors, sim: sim, monster: true,
+      });
+      this.log.push(win
+        ? `🐗 ${p.name} 打野胜利：+${gold} 金${items ? ` +${items} 件装备` : ''}`
+        : `🐗 ${p.name} 打野失败：-${dmg} 血`);
+    });
+    return results;
+  };
+
+  // 当前回合是不是野怪回合
+  TacticsEngine.prototype.isMonsterRound = function (round) {
+    const r = Number(round) || this.round;
+    return MONSTER_ROUNDS.indexOf(r) >= 0;
+  };
+
+  // 该回合的野怪阵容（所有玩家打同一套，位置固定，方便前端预览）
+  TacticsEngine.prototype.monsterBoard = function (round) {
+    const r = Number(round) || 1;
+    let conf;
+    if (r <= 3) {
+      conf = [['m_jinzhan'], ['m_jinzhan', 'm_yuancheng'], ['m_jinzhan', 'm_yuancheng', 'm_paoche']][r - 1];
+    } else if (r <= 7) conf = ['m_shijiachong', 'm_shijiachong'];
+    else if (r <= 11) conf = ['m_anyelang', 'm_anyelang', 'm_anyelang'];
+    else if (r <= 15) conf = ['m_fengzuiniao', 'm_fengzuiniao', 'm_fengzuiniao'];
+    else if (r <= 19) conf = ['m_diyalong', 'm_fengzuiniao'];
+    else if (r <= 23) conf = ['m_xianfeng', 'm_anyelang'];
+    else conf = ['m_yuangu', 'm_diyalong'];
+    return conf.map((k, i) => ({ key: k, star: 1, pos: { c: 1 + i * 2, r: 1 }, items: [] }));
+  };
+
+  // 下回合收入明细：基础 + 利息 + 连胜/连败 + 商贩羁绊 + 江湖机遇  // 下回合收入明细：基础 + 利息 + 连胜/连败 + 商贩羁绊 + 江湖机遇
+  // 结算与「点金币看明细」共用这一处，避免两套公式漂移
+  TacticsEngine.prototype.incomePreview = function (player) {
+    const act = this.activeTraits(player.board || []);
+    const aug = player.aug || {};
+    const base = 5;
+    const interestCap = 5 + (aug.interest || 0);
+    const interest = Math.min(interestCap, Math.floor(player.gold / 10));
+    const st = Math.abs(player.streak || 0);
+    const streakBonus = st >= 5 ? 3 : st >= 4 ? 2 : st >= 2 ? 1 : 0;
+    // 福星（官方 3/6 档）不再直接产金，改为战败积福、胜利开袋，故此处无羁绊金币项
+    const tradeBonus = 0;
+    const augGold = aug.gold || 0;
+    return {
+      base: base, interest: interest, interestCap: interestCap, streak: st,
+      streakBonus: streakBonus, tradeBonus: tradeBonus, augGold: augGold,
+      total: base + interest + streakBonus + tradeBonus + augGold,
+    };
+  };
+
+  // ★ 福星福袋：战败累积「福气」层数，胜利后一次性开袋
+  //   层数按福星羁绊档位累加（3 福星 +1 / 6 福星 +2），
+  //   开袋奖励随层数线性增长——风险越大、回报越厚，这是福星模式的灵魂。
+  TacticsEngine.prototype.openFortune = function (player) {
+    const lv = player._fortune || 0;
+    if (lv <= 0) return null;
+    const gold = 3 + lv * 3;
+    const items = Math.min(3, Math.ceil(lv / 3));
+    player.gold += gold;
+    for (let i = 0; i < items; i++) {
+      const keys = Object.keys(ITEMS);
+      this.grabItem(player, keys[Math.floor(this.rng() * keys.length)]);
+    }
+    player._fortune = 0;
+    player._lastFortune = { gold: gold, items: items, lv: lv };
+    this.log.push(`🧧 ${player.name} 福星开袋：${lv} 层福气 → +${gold} 金${items ? ' + ' + items + ' 件装备' : ''}`);
+    return player._lastFortune;
+  };
+
+  return {
+    TacticsEngine, UNITS, TRAITS, ITEMS, CRAFT, SHOP_ODDS, CHOSEN_ODDS, FIVE_BONUS, XP_TABLE, STAR_MUL,
+    POOL_COUNT, BASE_HP, MAX_ITEMS_PER_UNIT,
+    AUGMENTS, AUGMENT_ROUNDS, CAROUSEL_ROUNDS,
+    ARTIFACTS, ARTIFACT_FOR, LOOT_ROUNDS, MONSTERS, MONSTER_ROUNDS,
+    // 棋盘：7 列 × 4 行（每方），六边形 odd-r；前端用它画格子
+    BOARD_COLS, BOARD_ROWS, BOARD_CELLS, UNIT_RANGE, rangeOf,
+    hexDist, idxToPos, posToIdx, neighbors, firstFreeCell,
+  };
+});

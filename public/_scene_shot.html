@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Scene Shot Harness</title>
+  <style>
+    html,body{margin:0;height:100%;background:#0a1a12;overflow:hidden}
+    #scene3d{width:100vw;height:100vh;display:block}
+    #seatLabels{position:absolute;inset:0;pointer-events:none}
+    .seat3d-label{position:absolute;transform:translate(-50%,-50%);color:#fff;font:600 13px/1.2 system-ui;background:rgba(0,0,0,.45);padding:2px 6px;border-radius:6px;white-space:nowrap}
+  </style>
+</head>
+<body>
+  <canvas id="scene3d"></canvas>
+  <div id="seatLabels"></div>
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/meshopt_decoder.js"></script>
+  <script src="vendor/GLTFLoader.umd.js"></script>
+  <script src="js/casinoMusic.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/modelLoader.js"></script>
+  <script src="js/motionPhysics.js"></script>
+  <script src="js/riggedBody.js"></script>
+  <script src="js/characterProvider.js"></script>
+  <script src="js/riggedHand.js"></script>
+  <script src="js/pets3d.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script>
+  (function () {
+    window.__err = null;
+    window.addEventListener('error', function (e) { window.__err = (e.error && e.error.stack) || e.message; });
+    window.addEventListener('unhandledrejection', function (e) { window.__err = 'REJECT:' + (e.reason && (e.reason.stack || e.reason)); });
+    function card(r,s){return {rank:r,suit:s};}
+    var players = [
+      { id:'p1', name:'樊哥', role:'fan', chips:200, hand:[card(14,'spade'),card(13,'heart'),card(10,'club')], looked:true, folded:false, isTurn:false, isDealer:true },
+      { id:'p2', name:'岳哥', role:'yue', chips:160, hand:[card(9,'diamond'),card(7,'spade'),card(5,'heart')], looked:true, folded:false, isTurn:false, isDealer:false },
+      { id:'p3', name:'阿果', role:'aguo', chips:120, hand:[card(2,'club'),card(3,'diamond'),card(5,'spade')], looked:true, folded:false, isTurn:false, isDealer:false },
+    ];
+    var state = { phase:'playing', pot:30, turnId:'p1', players:players };
+    var ok = false;
+    try { ok = window.Scene3D.init(); } catch (e) { window.__err = 'INIT_THROW:' + (e && e.stack || e); }
+    window.__init = ok;
+    if (ok) {
+      window.Scene3D.render(state, 'p1');
+      // 触发其中一个角色的一次动作，便于观察「手—牌/筹码交互」
+      if (window.Scene3D.playAction) window.Scene3D.playAction('p2','raise',1400);
+    }
+    // 等模型加载完（图生 3D 模型较重，headless swiftshader 下需放宽等待，避免空椅截图）
+    var tries = 0;
+    var iv = setInterval(function(){
+      tries++;
+      var d = window.Scene3D.debug ? window.Scene3D.debug() : null;
+      // ★ 就绪判据（2026-11-23 修）：8 个角色现在都走正式 Rocketbox GLB，
+      //   回退数字人的 digitalCount 恒为 0 —— 旧判据永远不成立，只能等 40s 兜底超时，
+      //   于是所有依赖 __ready 的验收脚本都会「场景就绪 FAIL」。
+      //   改成「正式模型数量 + 数字人数量」任一 > 0 即视为就绪。
+      var loaded = d && d.provider && (d.provider.digitalCount > 0 || d.provider.officialCount > 0);
+      if (!loaded && d && d.readyRoles && d.readyRoles.length > 0) loaded = true;
+      if (loaded) {
+        clearInterval(iv);
+        window.__ready = true;
+        window.__debug = d;
+      } else if (tries > 200) {
+        clearInterval(iv);
+        window.__ready = true;   // 兜底：仍截图，但 DEBUG 会反映未加载状态
+        window.__debug = d;
+      }
+    }, 200);
+    window.__setView = function(az,el,dist){ window.Scene3D.setView(az,el,dist); };
+    window.__viewSeat = function(seatId,mode,dist){ window.Scene3D.viewSeat(seatId,mode,dist); };
+    window.__play = function(pid,kind,ms){ window.Scene3D.playAction(pid,kind,ms||1400); };
+    window.__debugNow = function(){ return window.Scene3D.debug(); };
+    window.__deal = function(){ if (window.Scene3D) { window.Scene3D.deal(state); window.Scene3D.render(state); } };
+    window.__dance = function(pid){ if (window.Scene3D) return window.Scene3D.dance(pid); };
+    window.__stopDance = function(){ if (window.Scene3D) return window.Scene3D.stopDance(); };
+    window.__throw = function(pid,kind,ms){ if (window.Scene3D) return window.Scene3D.playAction(pid, kind || 'call', ms || 1400); };
+    window.__freeze = function(pid,kind,w,p){ if (window.Scene3D) return window.Scene3D.freezeAction(pid, kind, w, p); };
+    window.__fp = function(on){ if (window.Scene3D && window.Scene3D.setFirstPerson) return window.Scene3D.setFirstPerson(on); };
+    window.__isFp = function(){ return !!(window.Scene3D && window.Scene3D.isFirstPerson && window.Scene3D.isFirstPerson()); };
+    window.__freezeFlyers = function(p){ if (window.Scene3D) return window.Scene3D.freezeFlyers(p); };
+    window.__flyerCount = function(){ return window.Scene3D ? window.Scene3D.flyerCount() : -1; };
+    window.__shotsView = function(){ return window.Scene3D.debug().camera; };
+    // 任意角色列表上桌（供多角色形象验收：丹哥 / 阳哥 / 熊五娃 等）
+    window.__roles = function (roles) {
+      var NAMES = { fan:'樊哥', yue:'岳哥', aguo:'阿果', xin:'鑫哥', yang:'阳哥', dan:'丹哥', xiong:'熊五娃' };
+      var ps = roles.map(function (r, i) {
+        return { id: 'p' + (i + 1), name: NAMES[r] || r, role: r, chips: 200,
+                 hand: [card(14, 'spade'), card(13, 'heart'), card(10, 'club')],
+                 looked: true, folded: false, isTurn: false, isDealer: i === 0 };
+      });
+      state = { phase: 'playing', pot: 30, players: ps, turnId: ps[0].id };
+      window.Scene3D.render(state, 'p1');
+      window.Scene3D.deal(state);
+      window.Scene3D.render(state, 'p1');
+      return ps.length;
+    };
+  })();
+  </script>
+</body>
+</html>

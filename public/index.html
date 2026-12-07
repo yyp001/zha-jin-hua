@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>钻石</title>
+  <!-- 内联图标：避免浏览器自动请求 /favicon.ico 产生 404 控制台错误 -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23124a34'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23e8d9a8'%3E%E2%99%A0%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 顶部常驻提示：明示纯娱乐 -->
+  <div class="entertainment-banner">
+    本页面仅限熟人娱乐，欢乐分无财产价值，禁止一切现实结算
+  </div>
+
+  <!-- 背景音乐开关（固定在右上角） -->
+  <button id="musicBtn" class="music-btn" title="欢乐背景音乐">🎵 音乐</button>
+
+  <!-- 语音播报三态开关（固定在右上角，音乐按钮左侧）：四川话 → 普通话 → 关闭 -->
+  <button id="voiceBtn" class="music-btn voice-btn" title="当前：四川话语音（点击切换）">🔊 四川话</button>
+
+  <!-- 视角切换开关（第一人称 / 第三人称） -->
+  <button id="viewBtn" class="music-btn view-btn" title="切换第一人称 / 第三人称视角">👁 第一人称</button>
+
+  <!-- ===== 账户登录 / 注册浮层（2026-12-01）=====
+       登录后欢乐分存入账户数据库，进房不再重置。游客可试玩（不持久化欢乐分）。 -->
+  <div id="authMask" class="auth-mask">
+    <div class="auth-box">
+      <div class="auth-logo">🎴</div>
+      <h2>登录账号</h2>
+      <p class="auth-sub">登录后可保存欢乐分、转账、每天领 10 分</p>
+      <div class="auth-tabs">
+        <button type="button" id="authTabLogin" class="auth-tab active">登录</button>
+        <button type="button" id="authTabReg" class="auth-tab">注册</button>
+      </div>
+      <label>账号（即牌桌昵称）</label>
+      <input id="authUser" maxlength="12" placeholder="2–12 位字母/数字/中文" autocomplete="username" />
+      <label>密码</label>
+      <input id="authPass" type="password" maxlength="64" placeholder="6–64 位" autocomplete="current-password" />
+
+      <!-- 注册专属：角色形象 / 成年确认，绑定账号，登录后无需再选 -->
+      <div id="regExtras" class="auth-reg-extras hidden">
+        <p class="field-hint">用户名即牌桌昵称，无需另填；角色会绑定到账号，之后登录自动套用</p>
+        <label class="role-label">选择你的角色</label>
+        <div id="regRolePicker" class="role-picker auth-role-picker" role="radiogroup" aria-label="选择角色">
+          <button type="button" class="role-card is-active" data-role="fan" aria-pressed="true" title="樊哥">
+            <img src="img/role_fan_close.webp" alt="樊哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="yue" aria-pressed="false" title="岳哥">
+            <img src="img/role_yue_close.webp" alt="岳哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="aguo" aria-pressed="false" title="阿果">
+            <img src="img/role_aguo_close.webp" alt="阿果" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="xin" aria-pressed="false" title="鑫哥">
+            <img src="img/role_xin_close.webp" alt="鑫哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="yang" aria-pressed="false" title="阳哥">
+            <img src="img/role_yang_close.webp" alt="阳哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="dan" aria-pressed="false" title="丹哥">
+            <img src="img/role_dan_close.webp" alt="丹哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="xiong" aria-pressed="false" title="熊五娃">
+            <img src="img/role_xiong_close.webp" alt="熊五娃" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="qiang" aria-pressed="false" title="强哥">
+            <img src="img/role_qiang_close.webp" alt="强哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="yaomei" aria-pressed="false" title="幺妹">
+            <img src="img/role_yaomei_close.webp" alt="幺妹" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="you" aria-pressed="false" title="邮哥">
+            <img src="img/role_you_close.webp" alt="邮哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="bai" aria-pressed="false" title="白姐">
+            <img src="img/role_bai_close.webp" alt="白姐" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="zheng" aria-pressed="false" title="正哥">
+            <img src="img/role_zheng_close.webp" alt="正哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="mei" aria-pressed="false" title="梅姐">
+            <img src="img/role_mei_close.webp" alt="梅姐" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="hang" aria-pressed="false" title="航哥">
+            <img src="img/role_hang_close.webp" alt="航哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="xiaofang" aria-pressed="false" title="小芳">
+            <img src="img/role_xiaofang_close.webp" alt="小芳" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="lin" aria-pressed="false" title="林哥">
+            <img src="img/role_lin_close.webp" alt="林哥" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="cuihua" aria-pressed="false" title="翠花">
+            <img src="img/role_cuihua_close.webp" alt="翠花" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="sanye" aria-pressed="false" title="三爷">
+            <img src="img/role_sanye_close.webp" alt="三爷" draggable="false" />
+          </button>
+          <button type="button" class="role-card" data-role="lajiao" aria-pressed="false" title="辣椒">
+            <img src="img/role_lajiao_close.webp" alt="辣椒" draggable="false" />
+          </button>
+          </button>
+        </div>
+        <label class="age-check auth-age-check">
+          <input id="regAgeCheck" type="checkbox" />
+          <span>我已满 18 周岁，并知悉本游戏仅为娱乐，欢乐分不可兑换任何现实利益</span>
+        </label>
+      </div>
+
+      <p id="authMsg" class="auth-msg"></p>
+      <button type="button" id="authSubmit" class="primary">登录</button>
+      <button type="button" id="authGuest" class="auth-guest">游客试玩（不保存欢乐分）</button>
+    </div>
+  </div>
+
+  <!-- 断线重连遮罩 -->
+  <div id="reconnectMask" class="reconnect-mask hidden">
+    <div class="reconnect-box">
+      <div class="reconnect-spinner"></div>
+      <div class="reconnect-title">连接已断开</div>
+      <div id="reconnectTip" class="reconnect-tip">正在自动重连…（座位已保留 5 分钟）</div>
+    </div>
+  </div>
+
+  <!-- ===== 管理员后台（仅用户名为「岳哥」的账户登录后可见；权限由服务端实时校验）===== -->
+  <div id="adminMask" class="admin-mask hidden">
+    <div class="admin-box">
+      <div class="admin-head">
+        <h2>🛠 管理后台</h2>
+        <button type="button" id="adminClose" class="admin-close" aria-label="关闭">✕</button>
+      </div>
+      <p class="admin-sub">查看所有用户信息，可修改欢乐分 / 角色 / 重置密码（留空则不改）</p>
+      <div class="admin-toolbar">
+        <input id="adminSearch" maxlength="24" placeholder="搜索用户名" />
+        <button type="button" id="adminRefresh" class="account-btn">刷新</button>
+        <span id="adminMsg" class="msg"></span>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>用户名</th>
+              <th>欢乐分</th>
+              <th>角色</th>
+              <th>今日已领</th>
+              <th>状态</th>
+              <th>新密码（选填）</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="adminTbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 意见箱（大厅入口；所有人可看，登录可发，管理员可回复）===== -->
+  <div id="suggestionMask" class="admin-mask hidden">
+    <div class="admin-box suggestion-box">
+      <div class="admin-head">
+        <h2>📮 意见箱</h2>
+        <button type="button" id="suggestionClose" class="admin-close" aria-label="关闭">✕</button>
+      </div>
+      <p class="admin-sub">对游戏有任何建议或问题都可以写在这里，<b>提交后会公开展示给所有人</b>，管理员会在这里回复。</p>
+
+      <!-- 发表区：登录用户可用；游客提示先登录 -->
+      <div id="suggestionComposer" class="suggestion-composer">
+        <textarea id="suggestionInput" maxlength="500" rows="3"
+          placeholder="写下你的建议或遇到的问题（不要填写真实姓名、手机号等个人信息）"></textarea>
+        <div class="suggestion-composer-bar">
+          <span id="suggestionCount" class="suggestion-count">0 / 500</span>
+          <button type="button" id="suggestionSubmit" class="primary">发表意见</button>
+        </div>
+        <p id="suggestionMsg" class="msg"></p>
+      </div>
+      <div id="suggestionGuestHint" class="suggestion-guest">
+        登录后才能发表意见（<b>游客可以先浏览大家的意见</b>，登录入口在大厅）。
+      </div>
+
+      <div class="suggestion-toolbar">
+        <span id="suggestionTotal" class="suggestion-total">加载中…</span>
+        <button type="button" id="suggestionRefresh" class="account-btn">刷新</button>
+      </div>
+      <div id="suggestionList" class="suggestion-list"></div>
+    </div>
+  </div>
+
+  <!-- ===== 好友系统（2026-12-06）：添加好友 / 列表 / 私聊 ===== -->
+  <div id="friendMask" class="admin-mask friend-mask hidden">
+    <div id="friendPanel" class="admin-box friend-box">
+      <div class="admin-head">
+        <h2>👥 我的好友</h2>
+        <button type="button" id="friendClose" class="admin-close" aria-label="关闭">✕</button>
+      </div>
+      <!-- 加好友：按用户名搜索 -->
+      <div class="friend-search">
+        <input id="friendSearchInput" maxlength="24" placeholder="输入用户名查找好友" />
+        <button type="button" id="friendSearchBtn" class="primary">搜索</button>
+        <button type="button" id="friendRefresh" class="account-btn">刷新</button>
+      </div>
+      <p id="friendSearchHint" class="friend-hint"></p>
+      <div id="friendSearchResult" class="friend-search-result"></div>
+      <!-- 好友列表 -->
+      <div class="friend-head">
+        <span>好友列表</span>
+        <span class="friend-head-note">在线/游戏状态实时更新 · 点「私聊」对话框</span>
+      </div>
+      <div id="friendList" class="friend-list"></div>
+      <p id="friendMsg" class="msg"></p>
+      <!-- 私聊窗口（点某好友的「私聊」后显示） -->
+      <div id="friendChat" class="friend-chat hidden">
+        <div class="friend-chat-head">
+          <button type="button" id="friendChatBack" class="friend-chat-back">‹ 返回</button>
+          <span id="friendChatTitle">私聊</span>
+        </div>
+        <div id="friendChatLog" class="friend-chat-log"></div>
+        <div class="friend-chat-compose">
+          <input id="friendChatInput" maxlength="200" placeholder="说点什么…（Enter 发送）" />
+          <button type="button" id="friendChatSend" class="primary">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== 游戏选择层（登录后 / 游客试玩后显示）=====
+       让玩家先选玩法：K线训练营（模拟炒股）或 炸金花。 -->
+  <div id="gameSelect" class="game-select hidden">
+    <div class="gs-box">
+
+      <!-- ① 个人信息（登录后才有人物资料；游客显示提示） -->
+      <div class="me-card">
+        <div class="me-avatar">
+          <img id="gsAvatar" src="img/role_fan.webp?v=3" alt="角色头像" />
+        </div>
+        <div class="me-main">
+          <div class="me-line1">
+            <span class="me-nick" id="gsNick">—</span>
+            <span class="me-tag" id="gsRoleTag">—</span>
+          </div>
+          <div class="me-acct">账号 <b id="gsAcct">—</b></div>
+        </div>
+        <div class="me-chips">
+          <span class="me-chips-label">欢乐分</span>
+          <b id="gsChips">0</b>
+        </div>
+      </div>
+      <!-- 操作按钮已统一收拢到游戏大厅账户栏（领取/刷新/赠送积分/商城/好友/
+           意见箱/管理后台/退出），个人中心只展示资料与玩法入口，不再重复放按钮。 -->
+      <p id="gsMeMsg" class="gs-me-msg"></p>
+
+      <!-- ①b 账户操作（登录后显示）：从炸金花大厅迁到这里，
+           这样在选玩法时就能领分/赠送/管好友/进商城，不用先进炸金花 -->
+      <div id="gsActions" class="account-actions gs-actions hidden">
+        <button type="button" id="refreshChipsBtn" class="account-btn">🔄 刷新积分</button>
+        <button type="button" id="claimBtn" class="account-btn">🎁 每日领 10</button>
+        <button type="button" id="transferBtn" class="account-btn">🎁 赠送积分</button>
+        <button type="button" id="friendBtn" class="account-btn friend-btn">👥 好友</button>
+        <button type="button" id="shopBtn" class="account-btn shop-btn">🐾 宠物商城</button>
+        <button type="button" id="adminBtn" class="account-btn admin hidden">🛠 管理后台</button>
+        <button type="button" id="suggestionBtn" class="account-btn">📮 意见箱</button>
+        <div id="transferPanel" class="transfer-panel hidden">
+          <input id="transferTo" maxlength="24" placeholder="收款人账号" />
+          <input id="transferAmount" type="number" min="1" placeholder="分数" />
+          <button type="button" id="transferConfirm" class="primary">确认赠送</button>
+          <span id="transferMsg" class="msg"></span>
+        </div>
+        <p id="claimMsg" class="field-hint"></p>
+      </div>
+      <!-- 游客也能浏览意见箱（只读）；发表需登录 -->
+      <button type="button" id="suggestionBtnGuest" class="account-btn suggestion-guest-btn guest-only">📮 意见箱（可浏览大家的意见）</button>
+
+      <!-- ② 玩法选择 -->
+      <h2 class="gs-title">选择玩法</h2>
+      <p class="gs-sub">五种独立玩法 · 欢乐分互通</p>
+      <div class="gs-list">
+        <button type="button" id="pickZhajinhua" class="gs-card">
+          <span class="gs-icon">🎴</span>
+          <span class="gs-name">炸金花</span>
+          <span class="gs-desc">多人联网实时对战 · 江油民间版</span>
+        </button>
+        <button type="button" id="pickTactics" class="gs-card">
+          <span class="gs-icon">🎪</span>
+          <span class="gs-name">福星战棋</span>
+          <span class="gs-desc">买棋升星 · 凑羁绊 · 单机 vs 7 AI / 8 人联机</span>
+        </button>
+        <button type="button" id="pickKline" class="gs-card">
+          <span class="gs-icon">📈</span>
+          <span class="gs-name">K线训练营</span>
+          <span class="gs-desc">模拟炒股训练 · 1 欢乐分兑 100 本金</span>
+        </button>
+        <button type="button" id="pickCrypto" class="gs-card">
+          <span class="gs-icon">⚡</span>
+          <span class="gs-name">虚拟币合约</span>
+          <span class="gs-desc">实时行情 · 做多做空 · 最高 100 倍杠杆</span>
+        </button>
+        <button type="button" id="pickExchange" class="gs-card">
+          <span class="gs-icon">💎</span>
+          <span class="gs-name">钻石交易所</span>
+          <span class="gs-desc">A股规则炒股 · 涨跌停20% · T+1 · 2000 AI 散户同池竞价</span>
+        </button>
+      </div>
+      <p id="gsHint" class="gs-hint"></p>
+    </div>
+  </div>
+
+  <!-- 大厅 -->
+  <div id="lobby" class="screen">
+    <div class="lobby-card">
+      <h1>💎 钻石</h1>
+      <p class="subtitle">多人联网实时对战 · 纯娱乐</p>
+
+      <!-- 账号资料只读卡：只展示角色形象与账号名（角色/提示语不再重复显示） -->
+      <div id="accountProfileCard" class="account-profile-card hidden">
+        <img id="profileRoleImg" src="img/role_fan.webp?v=3" alt="我的角色" />
+        <div class="profile-meta">
+          <div class="profile-line">昵称 <b id="profileNickname">—</b></div>
+        </div>
+      </div>
+
+      <!-- 游客资料区（未登录时显示；登录用户隐藏，改用上面的账号资料卡） -->
+      <div id="guestProfile" class="guest-only">
+        <!-- 未成年人拦截 -->
+      <label class="age-check">
+        <input id="ageCheck" type="checkbox" />
+        <span>我已满 18 周岁，并知悉本游戏仅为娱乐，欢乐分不可兑换任何现实利益</span>
+      </label>
+      <!-- 游客也能查看意见箱（只读）；发表需登录 -->
+      </div>
+
+      <!-- 账户栏（登录后显示）：只保留身份信息与「切换玩法 / 退出」，
+           领取、赠送、好友、商城、后台、意见箱统一收到「选择玩法」页 -->
+      <div id="accountBar" class="account-bar hidden">
+        <div class="account-info">
+          <span class="account-name" id="accountName">—</span>
+          <span class="account-chips">欢乐分 <b id="accountChips">0</b></span>
+        </div>
+        <div class="account-actions">
+          <button type="button" id="switchGameBtn" class="account-btn">🎮 切换玩法</button>
+          <button type="button" id="logoutBtn" class="account-btn ghost">退出</button>
+        </div>
+      </div>
+
+      <div class="guest-only">
+      <label>你的昵称</label>
+      <input id="nameInput" maxlength="12" placeholder="昵称（请勿填写真实姓名）" value="玩家" />
+      <p class="field-hint">无需填写真实姓名 / 手机号 / 身份证等任何身份信息</p>
+
+      <!-- 角色选择：20 位人物形象（原有 8 人 + 新增 12 人，与 ROLE_IDS 一一对应） -->
+      <label class="role-label">选择你的角色</label>
+      <div id="rolePicker" class="role-picker" role="radiogroup" aria-label="选择角色">
+        <button type="button" class="role-card is-active" data-role="fan" aria-pressed="true">
+          <img src="img/role_fan.webp?v=5" alt="樊哥" draggable="false" /><span>樊哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="yue" aria-pressed="false">
+          <img src="img/role_yue.webp?v=5" alt="岳哥" draggable="false" /><span>岳哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="aguo" aria-pressed="false">
+          <img src="img/role_aguo.webp?v=5" alt="阿果" draggable="false" /><span>阿果</span>
+        </button>
+        <button type="button" class="role-card" data-role="xin" aria-pressed="false">
+          <img src="img/role_xin.webp?v=5" alt="鑫哥" draggable="false" /><span>鑫哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="yang" aria-pressed="false">
+          <img src="img/role_yang.webp?v=5" alt="阳哥" draggable="false" /><span>阳哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="dan" aria-pressed="false">
+          <img src="img/role_dan.webp?v=5" alt="丹哥" draggable="false" /><span>丹哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="xiong" aria-pressed="false">
+          <img src="img/role_xiong.webp?v=5" alt="熊五娃" draggable="false" /><span>熊五娃</span>
+        </button>
+        <button type="button" class="role-card" data-role="qiang" aria-pressed="false">
+          <img src="img/role_qiang.webp?v=5" alt="强哥" draggable="false" /><span>强哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="yaomei" aria-pressed="false">
+          <img src="img/role_yaomei.webp?v=5" alt="幺妹" draggable="false" /><span>幺妹</span>
+        </button>
+        <button type="button" class="role-card" data-role="you" aria-pressed="false">
+          <img src="img/role_you.webp?v=5" alt="邮哥" draggable="false" /><span>邮哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="bai" aria-pressed="false">
+          <img src="img/role_bai.webp?v=5" alt="白姐" draggable="false" /><span>白姐</span>
+        </button>
+        <button type="button" class="role-card" data-role="zheng" aria-pressed="false">
+          <img src="img/role_zheng.webp?v=5" alt="正哥" draggable="false" /><span>正哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="mei" aria-pressed="false">
+          <img src="img/role_mei.webp?v=5" alt="梅姐" draggable="false" /><span>梅姐</span>
+        </button>
+        <button type="button" class="role-card" data-role="hang" aria-pressed="false">
+          <img src="img/role_hang.webp?v=5" alt="航哥" draggable="false" /><span>航哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="xiaofang" aria-pressed="false">
+          <img src="img/role_xiaofang.webp?v=5" alt="小芳" draggable="false" /><span>小芳</span>
+        </button>
+        <button type="button" class="role-card" data-role="lin" aria-pressed="false">
+          <img src="img/role_lin.webp?v=5" alt="林哥" draggable="false" /><span>林哥</span>
+        </button>
+        <button type="button" class="role-card" data-role="cuihua" aria-pressed="false">
+          <img src="img/role_cuihua.webp?v=5" alt="翠花" draggable="false" /><span>翠花</span>
+        </button>
+        <button type="button" class="role-card" data-role="sanye" aria-pressed="false">
+          <img src="img/role_sanye.webp?v=5" alt="三爷" draggable="false" /><span>三爷</span>
+        </button>
+        <button type="button" class="role-card" data-role="lajiao" aria-pressed="false">
+          <img src="img/role_lajiao.webp?v=5" alt="辣椒" draggable="false" /><span>辣椒</span>
+        </button>
+      </div>
+      <p class="field-hint">选定后进房间，牌桌上全桌都看得到你的角色形象</p>
+      </div><!-- /guest-only 昵称+角色 -->
+
+      <details class="rules-config">
+        <summary>📜 开局家规（江油版 8 项，默认已按文档勾选）</summary>
+        <div class="cfg-grid">
+          <div class="cfg-row">
+            <span>底注（每人先放）</span>
+            <input id="cfg_ante" type="number" min="0" max="100" value="1" />
+          </div>
+          <div class="cfg-row">
+            <span>暗注倍数</span>
+            <select id="cfg_blindRule">
+              <option value="B" selected>B：暗 = 明 ½（默认 · 明注下注 10 分，闷牌跟注只出 5 分）</option>
+              <option value="A">A：暗 = 明 2 倍（明注下注 10 分，闷牌跟注要出 20 分）</option>
+            </select>
+          </div>
+          <div class="cfg-row">
+            <span>闷牌实付上限（分）</span>
+            <input id="cfg_maxBetBlind" type="number" min="1" max="1000" value="5" />
+          </div>
+          <div class="cfg-row">
+            <span>明注单注封顶（分）</span>
+            <input id="cfg_maxBet" type="number" min="1" max="1000" value="10" />
+          </div>
+          <div class="cfg-row">
+            <span>杂色 2·3·5 吃豹子</span>
+            <label class="switch"><input id="cfg_235" type="checkbox" checked /><span></span></label>
+          </div>
+          <div class="cfg-row">
+            <span>金花 vs 顺子（金花大）</span>
+            <label class="switch"><input id="cfg_flower" type="checkbox" checked /><span></span></label>
+          </div>
+          <div class="cfg-row">
+            <span>平局比花色（黑&gt;红&gt;梅&gt;方）</span>
+            <label class="switch"><input id="cfg_tieSuit" type="checkbox" /><span></span></label>
+          </div>
+          <div class="cfg-row">
+            <span>手数封顶（每人手）</span>
+            <input id="cfg_maxHands" type="number" min="1" max="100" value="10" />
+          </div>
+          <div class="cfg-row">
+            <span>喜金（首轮闷牌出豹子/顺金）</span>
+            <label class="switch"><input id="cfg_xiJin" type="checkbox" checked /><span></span></label>
+          </div>
+          <div class="cfg-row cfg-row-fixed">
+            <span>喜金彩头（固定）</span>
+            <span class="cfg-fixed-val" id="cfg_xiJinVal"><i class="xv">豹子 10 分/人</i><i class="xv">顺金 5 分/人</i></span>
+          </div>
+          <p class="field-hint cfg-hint">首轮闷牌（第一轮没主动看牌）的玩家就有喜金资格，之后第 2 轮起再看牌也照样能收</p>
+          <div class="cfg-row">
+            <span>起始欢乐分</span>
+            <input id="cfg_startChips" type="number" min="10" max="100000" value="200" />
+          </div>
+        </div>
+      </details>
+
+      <div class="solo-difficulty">
+        <span class="solo-diff-label">机器人难度</span>
+        <div class="solo-diff-options" id="soloDifficulty">
+          <button type="button" data-diff="easy">休闲</button>
+          <button type="button" data-diff="normal" class="active">进阶</button>
+          <button type="button" data-diff="hard">大师</button>
+        </div>
+        <p class="field-hint" id="soloDiffHint">进阶：均衡打法，按牌力与赔率决策</p>
+      </div>
+      <button id="soloBtn" class="primary solo-btn">🤖 单人模式（对战机器人庄家）</button>
+      <p class="field-hint">一人直接开局，和机器人庄家过招；沿用同一张 3D 牌桌与全部规则</p>
+      <button id="quickBtn" class="primary">▶️ 开始游戏（快速匹配）</button>
+      <p class="field-hint">点一下直接开局：自动找一间还没开局的房坐下，凑满 2 人立即开打；没有房间就帮你建好。</p>
+      <button id="quickJoinBtn">🎲 快速开始（只找房间坐下，等人开局）</button>
+      <p class="field-hint">不追求马上开打时用：自动找一间房坐下，等房主点「开始游戏」；进了进行中的房本局旁观、下一局入座。</p>
+
+      <!-- 进行中的对局：列出所有公开房间，可直接点进（局中加入＝本局旁观、下一局入座） -->
+      <div class="room-browser">
+        <div class="room-browser-head">
+          <span>🎲 房间列表</span>
+          <button type="button" id="refreshRoomsBtn" class="room-refresh">刷新</button>
+        </div>
+        <div id="roomList" class="room-list">
+          <p class="room-empty">正在加载房间…</p>
+        </div>
+      </div>
+
+      <div class="divider">或私密建房 / 房间号加入</div>
+      <button id="createBtn">创建房间</button>
+      <p class="field-hint">建房后不要人也不要自动开：把房间号发给好友，人齐了由你本人点「开始游戏」。</p>
+      <label>房间号</label>
+      <input id="codeInput" maxlength="4" placeholder="4 位房间号" style="text-transform:uppercase" />
+      <button id="joinBtn">加入房间</button>
+      <p id="lobbyMsg" class="msg"></p>
+    </div>
+
+    <div class="rules">
+      <h3>牌型大小（大 → 小）</h3>
+      <ul>
+        <li>豹子（AAA） &gt; 顺金（同花顺） &gt; 金花（同花） &gt; 顺子 &gt; 对子 &gt; 散牌</li>
+        <li><b>杂色 2·3·5</b>：只吃豹子，对其余牌型仍是最小散牌</li>
+        <li>顺子 A-2-3 最小，K-A-2 不算顺子</li>
+      </ul>
+
+      <h3>下注术语（江油口语）</h3>
+      <ul class="terms">
+        <li><b>底注</b>：开局每人先放进池的等量欢乐分</li>
+        <li><b>闷 / 暗注</b>：不看牌直接下注，闷牌实付最多 5 分（口径 B 下可跟到 10 分的注，只出 5 分）</li>
+        <li><b>看牌</b>：偷看自己 3 张，看完再下就是<b>明注</b></li>
+        <li><b>跟注</b>：跟上家当前单注金额（闷牌按暗注倍数折算实付）</li>
+        <li><b>跟注（已跟平）</b>：当前单注已跟平、无需再补分，直接把行动权交给下家——这是一个独立动作，<b>不是比牌</b></li>
+        <li><b>加注</b>：比上家单注更多，不超单注封顶</li>
+        <li><b>弃牌（丢）</b>：认输，已下欢乐分不退</li>
+        <li><b>比牌（开）</b>：指定一名玩家 PK，需付当前单注 ×2 比牌费</li>
+        <li><b>封顶</b>：单注上限 / 个人总手数上限</li>
+      </ul>
+
+      <h3>关键规则</h3>
+      <ul>
+        <li><b>庄家</b>：首局随机，之后上局赢家坐庄；从庄家下家开始行动</li>
+        <li><b>暗注倍数</b>：B 暗=明 ½（默认，明注下注 10 分时闷牌跟注只出 5 分）/ A 暗=明 2 倍，开局定死</li>
+        <li><b>封顶</b>：闷牌实付上限 5 分、看牌明注单注上限 10 分；手数封顶后强制开牌</li>
+        <li><b>掉线保护</b>：掉线后座位与欢乐分保留 5 分钟，客户端自动重连回原座位</li>
+        <li><b>轮次</b>：<b>首轮</b>每人只表态一次（看牌 / 跟 · 加 / 弃牌），<b>第 2 轮起为后续轮次</b>才可主动比牌</li>
+        <li><b>比牌（开）</b>：第 2 轮起可主动发起；<b>看牌的人只能跟看牌的人比牌，不看牌（闷牌）的人可以跟看牌 / 不看牌的任何人比牌</b>——闷牌不必先看牌，也不必先单独跟注，点一次「比牌（开）」即可挑人开牌；比牌时双方一起亮牌；付单注 ×2 比牌费；双方牌只互相亮牌、不公开全场；平局时发起方为负</li>
+        <li><b>喜金</b>：<b>首轮闷牌</b>（第一轮没主动看牌）的玩家赢下豹子或顺金就有彩头——豹子每位对手付 <b>10 分</b>，顺金（同花顺）每位对手付 <b>5 分</b>；金额固定，不随家规调整。<b>首轮闷牌后，第 2 轮起再看牌不影响喜金资格</b>；首轮就看了牌的赢家没有喜金</li>
+        <li>房主点击「开始游戏」开局，2–10 人（有人进房不会自动开，必须房主本人点开始）</li>
+      </ul>
+
+      <h3 class="compliance-title">⚖️ 合规声明</h3>
+      <ul class="compliance">
+        <li><b>绝不提供积分转账、赠送、提现、兑换入口</b>——本页面没有任何此类功能与入口</li>
+        <li><b>无盈利闭环</b>：不接支付、不接充值、不卖道具、不接赌性广告</li>
+        <li><b>无组织管理行为</b>：不做「建群拉人」「踢人」「抽台费」这类运营动作</li>
+        <li><b>明示纯娱乐</b>：欢乐分仅用于游戏内计分，无财产价值，禁止一切现实结算</li>
+        <li><b>未成年人拦截</b>：需确认已满 18 岁；不收集真实姓名 / 手机号 / 身份证</li>
+        <li><b>数据最小化</b>：仅保存账号名、密码哈希（不可逆）、欢乐分余额与每日领取日期；房间对局状态仍只在服务器内存。欢乐分纯娱乐、无财产价值，不建任何流水/交易表</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 等待房间 -->
+  <div id="wait" class="screen hidden">
+    <div class="wait-card">
+      <h2>房间 <span id="roomCode">----</span></h2>
+      <p class="hint" id="waitHint">把房间号发给好友，让他们加入吧</p>
+      <div id="roomCfg" class="room-cfg"></div>
+      <div id="playerList" class="player-list"></div>
+      <button id="startBtn" class="primary hidden">开始游戏</button>
+      <button id="leaveBtn" class="ghost">离开房间</button>
+      <button id="waitBackProfileBtn" class="ghost back-profile-btn" title="返回个人信息页">👤 返回个人信息</button>
+      <p id="waitMsg" class="msg"></p>
+    </div>
+  </div>
+
+  <!-- 游戏 -->
+  <div id="game" class="screen hidden">
+    <!-- 手机端（≤760px）画面外正上方信息条：底池 / 单注 / 轮次 / 牌局 / 手数。
+         桌面端整块 display:none，画面内原有的 .center-info 保持原样，互不影响。 -->
+    <div id="mHudTop" class="m-hud m-hud-top">
+      <div class="m-pot">
+        <span class="m-pot-label">底池</span>
+        <b id="mPot">0</b>
+        <span class="m-pot-unit">欢乐分</span>
+      </div>
+      <div class="m-stats">
+        <div class="m-stat"><i>单注</i><b id="mCurBet">0</b></div>
+        <div class="m-stat"><i>轮次</i><b id="mCurRound">1</b></div>
+        <div class="m-stat"><i>牌局</i><b><span id="mCurHandNo">1</span><em>/<span id="mMaxRounds">16</span></em></b></div>
+        <div class="m-stat"><i>手数</i><b><span id="mCurHands">0</span><em>/<span id="mMaxHands">10</span></em></b></div>
+      </div>
+    </div>
+
+    <div class="game-wrap">
+      <!-- 3D 牌桌（WebGL 实体网格：椭圆绿呢桌 / 6 张椅子 / 坐姿人物 / 实时阴影） -->
+      <div class="table3d" id="table3d">
+        <canvas id="scene3d" class="scene3d-canvas"></canvas>
+
+        <!-- Screen Space 浮层：座位名字标签跟随 3D 投影（不含任何人物图像） -->
+        <div id="seatLabels" class="seat3d-labels"></div>
+
+        <!-- 桌面中央信息（Screen Space，保证可读；局内文案保持原样） -->
+        <div class="center-info" id="centerInfo">
+          <div class="pot-chip">
+            <span class="pot-label">底池</span>
+            <b id="pot">0</b>
+            <span class="pot-unit">欢乐分</span>
+          </div>
+          <div class="bet-info">
+            <span>当前单注 <b id="curBet">0</b> 分</span>
+            <span>轮次 <b id="curRound">1</b></span>
+            <span>牌局 <b id="curHandNo">1</b>/<b id="maxRounds">16</b></span>
+            <span>手数 <b id="curHands">0</b>/<b id="maxHands">10</b></span>
+          </div>
+        </div>
+
+        <!-- 我的手牌 -->
+        <div class="my-area" id="myArea">
+          <div id="myHand" class="hand"></div>
+          <div id="myInfo" class="me-info"></div>
+        </div>
+
+        <!-- 回合标记 -->
+        <div class="room-tag">房间 <span id="gcCode">----</span> <span id="turnTag" class="turn-tag"></span></div>
+        <div class="camera-hint" id="cameraHint">写实 3D 数字人 · 拖动旋转 · 滚轮缩放</div>
+
+        <!-- 第一人称：左下角本人第三人称正面画中画的边框（WebGL 内容绘在 canvas 同位置） -->
+        <div class="pip-frame hidden" id="pipFrame">
+          <div class="pip-title"><span class="pip-dot"></span>本人视角</div>
+        </div>
+
+        <!-- 手机端画面缩放：与双指捏合同步（桌面端隐藏，滚轮缩放保持原样） -->
+        <div class="zoom-ctl" id="zoomCtl">
+          <button type="button" id="zoomIn" title="放大画面" aria-label="放大画面">＋</button>
+          <button type="button" id="zoomOut" title="缩小画面" aria-label="缩小画面">－</button>
+          <button type="button" id="zoomReset" title="复位画面" aria-label="复位画面">⟲</button>
+        </div>
+      </div>
+
+      <div class="side">
+        <button id="sideToggle" class="side-toggle">📋 牌局记录 / 聊天</button>
+        <p class="side-note">欢乐分仅供游戏内计分，无财产价值，禁止现实结算</p>
+        <div class="log-box">
+          <h3>牌局记录</h3>
+          <div id="log" class="log"></div>
+        </div>
+        <div class="chat-box">
+          <h3>聊天</h3>
+          <div id="chat" class="chat"></div>
+          <div class="chat-input">
+            <input id="chatInput" placeholder="说点什么…" maxlength="200" />
+            <button id="chatSend">发送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 手机端（≤760px）画面外正下方信息条：本人昵称 / 明注状态 / 已投 / 余额 / 牌型。
+         桌面端隐藏，画面内 .my-area 保持原样。 -->
+    <div id="mHudBottom" class="m-hud m-hud-bottom">
+      <div class="m-me-main">
+        <span class="m-me-name" id="mMyName">樊哥</span>
+        <span class="m-me-badge" id="mMyBadge">闷牌</span>
+        <span class="m-me-type" id="mMyType"></span>
+      </div>
+      <!-- 手机端专属：我的 3 张牌（2D）。3D 里牌捏在人物手上，小屏看不清，
+           这里单独给一条清晰的牌面；未看牌时自动显示牌背（不泄露牌面）。 -->
+      <div id="mMyHand" class="m-hand"></div>
+      <div class="m-me-meta">
+        <span>已投 <b id="mMyCommitted">0</b> 分</span>
+        <span class="m-dot">·</span>
+        <span>余 <b id="mMyChips">0</b> 欢乐分</span>
+      </div>
+    </div>
+
+    <!-- 操作台 -->
+    <div class="dock">
+      <div id="actionBar" class="action-bar">
+        <button id="lookBtn">看牌</button>
+        <button id="callBtn">闷（暗注）</button>
+        <button id="raiseBtn">加注</button>
+        <button id="compareBtn">比牌（开）</button>
+        <button id="allinBtn">全下</button>
+        <button id="foldBtn" class="danger">弃牌（丢）</button>
+      </div>
+
+      <!-- 动作 / 表情面板：点击后房间内其他人也能看到。
+           手机端以底部抽屉浮层呈现（fixed，限高 46vh），不撑开页面、不遮挡牌桌主体。 -->
+      <div id="emoteMask" class="emote-mask hidden"></div>
+      <div id="emotePanel" class="emote-panel hidden">
+        <button id="emoteClose" class="emote-x" aria-label="收起">✕</button>
+        <div class="emote-title">动作 / 表情 <span>（其他人可见）</span></div>
+        <div id="emoteActions" class="emote-row"></div>
+        <div class="emote-title" style="margin:10px 0 2px"><span>分值交互</span></div>
+        <div id="emoteChips" class="emote-row"></div>
+        <div id="emoteDances" class="emote-row"></div>
+        <div id="emoteFaces" class="emote-row"></div>
+      </div>
+      <div class="dock-tools">
+        <button id="emoteToggle" class="emote-toggle">😀 动作表情</button>
+        <button id="phraseToggle" class="emote-toggle phrase-toggle">💬 语音包</button>
+        <button id="petToggle" class="emote-toggle pet-toggle">🐾 宠物</button>
+        <button id="dockReadyBtn" class="primary hidden">准备开始</button>
+        <button id="gameLeaveBtn" class="leave-room-btn" title="退出当前房间（本局已下欢乐分不退）">退出房间</button>
+        <button id="gameBackProfileBtn" class="leave-room-btn back-profile-btn" title="返回个人信息页">👤 返回个人信息</button>
+      </div>
+
+      <div id="compareBox" class="raise-box hidden">
+        <span>比牌（开）对象</span>
+        <select id="compareTarget"></select>
+        <span class="raise-cost" id="compareFee"></span>
+        <button id="compareConfirm">确定</button>
+        <button id="compareCancel" class="ghost">取消</button>
+      </div>
+
+      <div id="raiseBox" class="raise-box hidden">
+        <span>加注</span>
+        <input id="raiseAmount" type="number" min="1" value="1" />
+        <span>分</span>
+        <button id="raiseMaxBtn" class="ghost small">加到封顶</button>
+        <button id="raiseConfirm">确定</button>
+        <button id="raiseCancel" class="ghost">取消</button>
+        <span id="raiseCost" class="raise-cost"></span>
+      </div>
+      <div id="raiseHint" class="raise-hint"></div>
+
+      <div id="gameOver" class="game-over hidden">
+        <div id="winnerText"></div>
+        <button id="againBtn" class="primary hidden">再来一局</button>
+        <button id="gameOverLeaveBtn" class="leave-room-btn" title="退出当前房间">退出房间</button>
+        <button id="gameOverBackProfileBtn" class="leave-room-btn back-profile-btn" title="返回个人信息页">👤 返回个人信息</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 赌桌语音包浮层：50 条赌片风格原创台词，点击后房间内全员同时听到并飘出说话气泡。
+       ★ 必须放在 .dock / #game 之外：这两层容器带 backdrop-filter，会创建包含块，
+         使内部 position:fixed 相对容器定位而不是视口，面板会错位到牌桌中间去。 -->
+  <div id="phraseMask" class="emote-mask phrase-mask hidden"></div>
+  <div id="phrasePanel" class="emote-panel phrase-panel hidden">
+    <button id="phraseClose" class="emote-x" aria-label="收起">✕</button>
+    <div class="emote-title">赌桌语音包 <span>（全场广播 · 其他人也能听到）</span></div>
+    <p class="phrase-note">50 条赌片风格原创台词 · 非电影原声</p>
+    <div class="phrase-tabs" id="phraseTabs"></div>
+    <div class="phrase-list" id="phraseList"></div>
+    <p class="phrase-foot" id="phraseFoot"></p>
+  </div>
+
+  <!-- 宠物面板（2026-12-06）：与语音包同样放在 #game / .dock 之外，
+       避免 backdrop-filter 创建包含块导致 fixed 定位错位。 -->
+  <div id="petMask" class="emote-mask pet-mask hidden"></div>
+  <div id="petPanel" class="emote-panel pet-panel hidden">
+    <button id="petClose" class="emote-x" aria-label="收起">✕</button>
+    <div class="emote-title">我的宠物 <span>（全场可见）</span></div>
+    <p class="phrase-note" id="petHint">加载中…</p>
+    <div id="petActions" class="pet-actions"></div>
+    <p class="phrase-foot" id="petFoot"></p>
+  </div>
+
+  <!-- 商城（大厅入口）：1000 欢乐分购买专属宠物，买完可召唤上桌 -->
+  <div id="shopMask" class="shop-mask hidden"></div>
+  <div id="shopPanel" class="shop-panel hidden">
+    <button id="shopClose" class="emote-x" aria-label="收起">✕</button>
+    <div class="shop-head">
+      <span class="shop-title">🐾 宠物商城</span>
+      <span class="shop-balance">我的欢乐分：<b id="shopChips">—</b></span>
+    </div>
+    <p class="shop-note">每只 <b>1000 欢乐分</b> · 买下后可召唤上牌桌，可指挥它做动作，全场都能看到</p>
+    <div id="shopGrid" class="shop-grid"></div>
+    <p class="shop-msg" id="shopMsg"></p>
+  </div>
+
+  <!-- 比牌结果：左右 VS 放大对决画面 -->
+  <div id="vsOverlay" class="vs-overlay hidden">
+    <div class="vs-panel">
+      <div class="vs-head">
+        <span class="vs-title" id="vsTitle">比牌（开）结果</span>
+        <span id="vsPot" class="vs-pot"></span>
+      </div>
+
+      <div class="vs-body">
+        <!-- 左：发起方 -->
+        <div class="vs-side" id="vsLeft">
+          <div class="vs-name">
+            <span id="vsLeftName">—</span>
+            <span id="vsLeftTag" class="vs-tag"></span>
+          </div>
+          <div class="vs-cards" id="vsLeftCards"></div>
+          <div class="vs-type" id="vsLeftType"></div>
+        </div>
+
+        <!-- 中：VS 徽标 -->
+        <div class="vs-middle">
+          <div class="vs-badge">VS</div>
+          <div class="vs-result" id="vsResult"></div>
+        </div>
+
+        <!-- 右：被比方 -->
+        <div class="vs-side" id="vsRight">
+          <div class="vs-name">
+            <span id="vsRightName">—</span>
+            <span id="vsRightTag" class="vs-tag"></span>
+          </div>
+          <div class="vs-cards" id="vsRightCards"></div>
+          <div class="vs-type" id="vsRightType"></div>
+        </div>
+      </div>
+
+      <button id="vsClose" class="primary">知道了</button>
+    </div>
+  </div>
+
+  <!-- 房间结算：打满 16 局后弹出全体玩家欢乐分排名 -->
+  <div id="finalOverlay" class="vs-overlay hidden">
+    <div class="vs-panel final-panel">
+      <div class="vs-head">
+        <span class="vs-title">房间结算 · 欢乐分</span>
+        <span id="finalRounds" class="vs-pot"></span>
+      </div>
+      <div id="finalBoard" class="final-board"></div>
+      <div id="finalMe" class="final-me"></div>
+      <div id="readyProgress" class="ready-progress hidden"></div>
+      <div class="final-actions">
+        <button id="readyBtn" class="primary hidden">准备开始</button>
+        <button id="finalLeaveBtn" class="leave-room-btn" title="退出当前房间">退出房间</button>
+        <button id="finalBackProfileBtn" class="leave-room-btn back-profile-btn" title="返回个人信息页">👤 返回个人信息</button>
+      </div>
+      <button id="finalClose" class="ghost">知道了</button>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <!-- Rocketbox 正式 GLB 使用 meshopt 压缩；解码器仅用于解压几何，保留全部骨骼与 morphTargets -->
+  <script src="vendor/meshopt_decoder.js"></script>
+  <!-- 正式带 Rig 的 Humanoid GLB 模型加载器（UMD 包装，供 CharacterProvider 一键接入） -->
+  <script src="vendor/GLTFLoader.umd.js"></script>
+  <script src="js/casinoMusic.js"></script>
+  <script src="phrases.js"></script>
+  <!-- 宠物图鉴/动作库（与 server.js 共用同一份，服务端 require 此文件做白名单） -->
+  <script src="pets.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/phrase.js"></script>
+  <script src="js/modelLoader.js"></script>
+  <script src="js/motionPhysics.js"></script>
+  <script src="js/riggedBody.js"></script>
+  <script src="js/characterProvider.js"></script>
+  <script src="js/riggedHand.js"></script>
+  <script src="js/pets3d.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/table3d.js"></script>
+  <script src="js/account.js"></script>
+  <script src="js/pet.js"></script>
+  <script src="js/suggestion.js"></script>
+  <script src="js/friends.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
