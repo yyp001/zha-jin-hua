@@ -21,6 +21,8 @@ const exchangeEngine = require('./exchange-engine');
 
 // 钻石交易所：单只钻石股 + 2000 AI 散户，状态持久化在 data/exchange-state.json
 const exchange = exchangeEngine.createExchangeEngine({});
+// 玩家发言限流：accountId -> 上次发言时间戳（3 秒冷却，防刷屏；仅内存，重启即重置）
+const playerCommentAt = new Map();
 
 // 欢乐分直连：账户欢乐分就是交易资金（1 分 = 1 元），不再有入金/出金两步。
 // 每次玩家进入交易所 API 前调用：读 db 权威欢乐分 → 与引擎交易账本对账。
@@ -991,6 +993,24 @@ async function handleApi(req, res, urlPath) {
     const r = exchange.cancelOrder(s.accountId, String(b.orderId || ''));
     if (!r.ok) return json(res, 400, { ok: false, error: r.error });
     return json(res, 200, { ok: true, portfolio: exchange.portfolio(s.accountId), chips: (await db.getAccountById(s.accountId) || {}).chips });
+  }
+  // 发表评论（需登录）——写入社区评论池并持久化；昵称取账户资料，发言频率限流防刷屏
+  if (urlPath === '/api/exchange/comment' && req.method === 'POST') {
+    const s = accountFromReq(req);
+    if (!s) return json(res, 401, { ok: false, error: '请先登录' });
+    const b = await readBody(req);
+    const text = String(b.text == null ? '' : b.text).trim();
+    if (!text) return json(res, 400, { ok: false, error: '评论内容不能为空' });
+    if (text.length > 60) return json(res, 400, { ok: false, error: '评论最多 60 字' });
+    const acc = await db.getAccountById(s.accountId);
+    const nick = (acc && acc.nickname) || s.nickname || String(s.accountId);
+    await syncExchangeChips(s.accountId, nick);
+    const lastAt = playerCommentAt.get(s.accountId) || 0;
+    if (Date.now() - lastAt < 3000) return json(res, 429, { ok: false, error: '发言太快，请稍后再试' });
+    const r = exchange.addPlayerComment(s.accountId, text);
+    if (!r.ok) return json(res, 400, { ok: false, error: r.error });
+    playerCommentAt.set(s.accountId, Date.now());
+    return json(res, 200, { ok: true, comment: r.comment });
   }
 
   return null; // 非 API

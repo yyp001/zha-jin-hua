@@ -734,7 +734,13 @@
         msg(`下回合收入 ${inc.total} 金：${parts.join(' + ')}（利息按当前 ${eng.me.gold} 金算）`);
       });
     }
-    if ($('tqSkip')) $('tqSkip').addEventListener('click', () => { battleSkip = true; });
+    if ($('tqSkip')) $('tqSkip').addEventListener('click', () => {
+      battleSkip = true;
+      // 跳过演出时立刻收起羁绊横幅与技能横幅，别让它们挂在结果画面上
+      ['tqTraitBannerA', 'tqTraitBannerB', 'tqSkillFlash'].forEach((id) => {
+        const el = $(id); if (el) el.classList.remove('is-on');
+      });
+    });
 
     // ===== 开局模式选择：单机 / 建房 / 加入（原独立大厅合并到这里）=====
     if ($('tqSolo')) $('tqSolo').addEventListener('click', () => {
@@ -968,6 +974,29 @@
     return `left:${p.left};top:${p.top}`;
   }
 
+  // 战斗开场的羁绊激活横幅：从 sim 单位的 act 反推双方激活的羁绊。
+  // 引擎已把 activeTraits 挂到每个参战单位(u.act)，无需改引擎就能拿到。
+  function traitsFromSide(arr) {
+    const act = (arr && arr[0] && arr[0].act) || {};
+    return Object.keys(act).filter((k) => k !== '_count' && TRAITS[k] && act[k] > 0)
+      .sort((a, b) => act[b] - act[a]);
+  }
+  function showTraitBanner(id, arr, isFoe) {
+    const el = $(id);
+    if (!el) return;
+    const keys = traitsFromSide(arr);
+    if (!keys.length) { el.classList.remove('is-on'); el.innerHTML = ''; return; }
+    const chips = keys.map((k) => {
+      const t = TRAITS[k], lv = arr[0].act[k];
+      const hi = (k === 'fuxing' || k === 'tianshen') ? ' is-hi' : '';
+      return `<span class="tq-tb-chip${hi}" title="${t.official || t.name}">${traitIcon(k, t.icon)}<b>${t.name}</b><i>${lv}</i></span>`;
+    }).join('');
+    el.innerHTML = `<span class="tq-tb-title">${isFoe ? '对手羁绊' : '我方羁绊'}</span><div class="tq-tb-chips">${chips}</div>`;
+    el.classList.remove('is-on');
+    void el.offsetWidth;
+    el.classList.add('is-on');
+  }
+
   // 技能横幅：金铲铲施法时屏幕下方会推一条金色技能名
   function flashSkill(who, label, name) {
     const el = $('tqSkillFlash');
@@ -1017,6 +1046,9 @@
     $('tqRowA').innerHTML = sim.A.map((u) => place(u, 'A')).join('');
     $('tqBattleMsg').textContent = '';
     if ($('tqSkillFlash')) $('tqSkillFlash').classList.remove('is-on');
+    // 羁绊激活横幅：双方各亮 1.6s，随后淡出，不挡后续战斗
+    showTraitBanner('tqTraitBannerA', sim.A, false);
+    showTraitBanner('tqTraitBannerB', sim.B, true);
     battleSkip = false;
     box.classList.remove('hidden');
     box.classList.remove('is-replay');

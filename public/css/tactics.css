@@ -2251,3 +2251,52 @@ body {
 }
 .tq-draft-trs .tq-tb { color: #ffe1a0; }
 .tq-draft-trs .tq-tb em { font-size: 8px; }
+
+/* ---------- 战斗开场：羁绊激活横幅（金铲铲式）---------- */
+.tq-trait-banner {
+  position: absolute; top: 34px; z-index: 8; pointer-events: none;
+  display: flex; flex-direction: column; gap: 3px;
+  max-width: 26%; padding: 5px 7px; border-radius: 9px;
+  opacity: 0; transform: translateY(-8px);
+  background: linear-gradient(180deg, rgba(8, 26, 40, .94), rgba(4, 14, 24, .88));
+  border: 1px solid rgba(232, 200, 132, .34);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .08);
+}
+.tq-trait-banner.is-mine { left: 2px; border-color: rgba(126, 232, 196, .38); }
+.tq-trait-banner.is-foe { right: 2px; border-color: rgba(255, 156, 138, .38); }
+.tq-trait-banner.is-on { animation: tqTraitBanner 1.9s ease-out both; }
+@keyframes tqTraitBanner {
+  0% { opacity: 0; transform: translateY(-10px); }
+  10% { opacity: 1; transform: translateY(0); }
+  78% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+.tq-tb-title {
+  font-size: 9px; font-weight: 800; letter-spacing: 1px;
+  color: #cfe6f2; padding-bottom: 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, .1);
+}
+.tq-trait-banner.is-mine .tq-tb-title { color: #a8f0d0; }
+.tq-trait-banner.is-foe .tq-tb-title { color: #ffb9ad; }
+.tq-tb-chips { display: flex; flex-direction: column; gap: 2px; }
+.tq-tb-chip {
+  display: flex; align-items: center; gap: 3px;
+  font-size: 9px; line-height: 1.2; color: #e6f2f8;
+  white-space: nowrap;
+}
+.tq-tb-chip .tq-ic-img { width: 12px; height: 12px; flex: 0 0 12px; }
+.tq-tb-chip b { font-weight: 700; }
+.tq-tb-chip i {
+  margin-left: auto; font-style: normal; font-weight: 800;
+  color: #ffe6a8; background: rgba(255, 220, 140, .14);
+  border-radius: 4px; padding: 0 4px; font-size: 8px;
+}
+.tq-tb-chip.is-hi b { color: #ffd76a; text-shadow: 0 0 8px rgba(255, 190, 70, .5); }
+
+/* 矮屏：横幅更小，最多露两行 */
+@media (orientation: landscape) and (max-height: 420px) {
+  .tq-trait-banner { top: 32px; padding: 3px 5px; gap: 2px; max-width: 24%; }
+  .tq-tb-chip { font-size: 8px; }
+  .tq-tb-chip .tq-ic-img { width: 10px; height: 10px; flex-basis: 10px; }
+  .tq-tb-chips .tq-tb-chip:nth-child(n+4) { display: none; }
+}

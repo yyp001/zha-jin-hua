@@ -156,6 +156,12 @@
     <button type="button" data-nt="财务">财务</button>
     <button type="button" data-nt="研报">研报</button>
   </div>
+  <!-- 真实用户评论输入条（仅社区 Tab 显示，独立于 newsBody 不受轮询重建影响） -->
+  <div class="ths-comment-box" id="commentBox">
+    <textarea id="commentInput" maxlength="60" placeholder="登录后参与讨论，最多 60 字…" rows="1"></textarea>
+    <button type="button" id="commentSend">发表</button>
+    <span class="ths-cm-hint" id="commentHint"></span>
+  </div>
   <section class="ths-news-body" id="newsBody"><div class="ths-empty">加载中…</div></section>
 
   <!-- ===== 底部操作栏 ===== -->

@@ -111,8 +111,8 @@
     if (sig === lastCommentSig) return;
     lastCommentSig = sig;
     const c = comments[0];
-    el.textContent = c.name + '：' + c.text;
-    el.className = 'ths-chat-bubble ' + (c.bull ? 'bull' : 'bear');
+    el.textContent = (c.isPlayer ? '玩家·' : '') + c.name + '：' + c.text;
+    el.className = 'ths-chat-bubble ' + (c.isPlayer ? '' : (c.bull ? 'bull' : 'bear'));
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
   async function refreshPortfolio() {
@@ -409,15 +409,30 @@
       const v = load(VOTE_KEY, { up: 50, down: 50, n: 0 });
       const danmu = load(DANMU_KEY, []);
       h += `<div class="ths-nb-card"><div class="t">市场情绪 · ${v.n} 人参与</div><div class="d">看涨 <b class="up">${v.up}%</b>　看跌 <b class="down">${v.down}%</b></div></div>`;
-      // 机器人追涨杀跌评论（真实注册账户名），最新在前
+      // 实时讨论：机器人追涨杀跌 + 真实登录用户评论，按时间最新在前
       const comments = (quote && quote.comments) || [];
       if (comments.length) {
-        h += '<div class="ths-nb-card"><div class="t">实时讨论<span class="ths-nb-tag">AI 散户</span></div><div class="ths-comments">' +
+        h += '<div class="ths-nb-card"><div class="t">实时讨论<span class="ths-nb-tag">AI 散户 + 真实玩家</span></div><div class="ths-comments">' +
           comments.slice(0, 20).map((c) => {
             const tm = new Date(c.t);
             const time = String(tm.getHours()).padStart(2, '0') + ':' + String(tm.getMinutes()).padStart(2, '0');
-            const tag = c.bull ? '<i class="bull">看多</i>' : '<i class="bear">看空</i>';
-            return `<div class="thsc"><span class="who">${tag}${esc(c.name)}</span><span class="txt">${esc(c.text)}</span><span class="tm">${time}</span></div>`;
+            const whoTag = c.isPlayer
+              ? '<i class="me">玩家</i>'
+              : (c.bull ? '<i class="bull">看多</i>' : '<i class="bear">看空</i>');
+            // 龙虎榜席位看法：额外的「龙虎榜」标识（买榜/卖榜）
+            const lhbTag = c.dragon
+              ? `<i class="lhb">龙虎榜·${c.dragonSide === 'buy' ? '买榜' : '卖榜'}</i>`
+              : '';
+            // 昵称后附资产数据：积分数 / 持股数 / 累计盈亏比例
+            const pnl = Number(c.pnlPct) || 0;
+            const pnlCls = pnl > 0 ? 'pnl-up' : pnl < 0 ? 'pnl-down' : '';
+            const asset = (c.chips != null && c.position != null && c.pnlPct != null)
+              ? `<span class="asset">积分 <b>${num(c.chips, 0)}</b> · 持股 <b>${num(c.position, 0)}</b> · 盈亏 <b class="${pnlCls}">${pnl >= 0 ? '+' : ''}${pnl.toFixed(1)}%</b></span>`
+              : '';
+            return `<div class="thsc">
+              <div class="thsc-head"><span class="who">${whoTag}${lhbTag}${esc(c.name)}</span>${asset}<span class="tm">${time}</span></div>
+              <div class="txt">${esc(c.text)}</div>
+            </div>`;
           }).join('') + '</div></div>';
       }
       if (danmu.length) h += '<div class="ths-nb-card"><div class="t">我的弹幕</div><div class="d">' + danmu.slice(-6).reverse().map((s) => '· ' + esc(s)).join('<br>') + '</div></div>';
@@ -656,6 +671,31 @@
     $('danmuText').textContent = String(txt).slice(0, 20);
     if (newsTab === '社区') renderNews();
   }
+  // 真实登录用户发表评论：写入服务端评论池并持久化，随后刷新行情带的评论流
+  async function doComment() {
+    const input = $('commentInput');
+    const hint = $('commentHint');
+    const btn = $('commentSend');
+    const text = (input.value || '').trim();
+    if (!text) { msg(hint, '请输入内容', false); return; }
+    if (!token) { msg(hint, '请先登录', false); return; }
+    btn.disabled = true;
+    const r = await post('/api/exchange/comment', { text });
+    btn.disabled = false;
+    if (r.ok) {
+      input.value = '';
+      msg(hint, '已发表', true);
+      // 立即把新评论并入本地 quote 评论流，避免等轮询
+      if (r.comment && quote) {
+        quote.comments = [r.comment].concat((quote.comments || []).filter((c) => c !== r.comment)).slice(0, 40);
+      }
+      renderNews();
+      renderDanmuScroll();
+    } else {
+      msg(hint, r.error || '发表失败', false);
+    }
+    setTimeout(() => { msg(hint, ''); }, 2500);
+  }
 
   // ---------- 事件绑定 ----------
   function bind() {
@@ -731,6 +771,10 @@
     $('voteUp').onclick = () => doVote('up');
     $('voteDown').onclick = () => doVote('down');
     $('danmuBtn').onclick = doDanmu;
+    if ($('commentSend')) $('commentSend').onclick = doComment;
+    if ($('commentInput')) $('commentInput').onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); doComment(); }
+    };
     window.addEventListener('resize', drawAll);
   }
   function setSide(s) {
@@ -741,6 +785,9 @@
   }
   function syncNewsTabs() {
     $('newsTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.getAttribute('data-nt') === newsTab));
+    // 评论输入条仅在社区 Tab 显示
+    const box = $('commentBox');
+    if (box) box.style.display = newsTab === '社区' ? '' : 'none';
   }
   function syncPeriodTabs() {
     $('periodTabs').querySelectorAll('button[data-tf]').forEach((b) => b.classList.toggle('on', b.getAttribute('data-tf') === tf));
@@ -754,6 +801,7 @@
     $('voteDownPct').textContent = v.down + '%';
     $('voteCount').textContent = (v.n || 0) + '人参与';
     bind();
+    syncNewsTabs();
     await refresh();
     if (quote && quote.price) $('priceInput').value = quote.price.toFixed(2);
     await refreshPortfolio();

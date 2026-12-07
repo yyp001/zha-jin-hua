@@ -225,16 +225,30 @@ button { cursor: pointer; }
 .ths-help-sheet p { margin: 6px 0; line-height: 1.7; }
 .ths-help-sheet ul { margin: 6px 0; padding-left: 20px; line-height: 1.8; }
 
-/* 社区实时讨论（机器人追涨杀跌评论） */
+/* 社区实时讨论（机器人 + 真实用户评论） */
 .ths-comments { margin-top: 4px; }
-.thsc { display: grid; grid-template-columns: 92px 1fr auto; gap: 6px; align-items: baseline; padding: 5px 0; border-bottom: 1px dashed var(--line); font-size: 11px; }
+.thsc { display: block; padding: 6px 0; border-bottom: 1px dashed var(--line); font-size: 11px; }
 .thsc:last-child { border-bottom: 0; }
-.thsc .who { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.thsc .thsc-head { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-bottom: 2px; }
+.thsc .who { color: var(--dim); white-space: nowrap; }
 .thsc .who i { display: inline-block; font-style: normal; font-size: 9px; padding: 0 3px; border-radius: 2px; margin-right: 3px; }
 .thsc .who i.bull { background: rgba(232,54,46,.12); color: var(--up); }
 .thsc .who i.bear { background: rgba(18,160,92,.12); color: var(--down); }
+.thsc .who i.me { background: rgba(232,163,61,.16); color: var(--gold); }
+.thsc .who i.lhb { background: rgba(120,86,220,.14); color: #6a4fd0; letter-spacing: .2px; }
+.thsc .asset { color: #9aa0a8; font-size: 9.5px; }
+.thsc .asset b { font-weight: 600; color: var(--dim); }
+.thsc .asset .pnl-up { color: var(--up); }
+.thsc .asset .pnl-down { color: var(--down); }
 .thsc .txt { color: var(--text); line-height: 1.4; }
-.thsc .tm { color: #aaa; font-size: 9.5px; }
+.thsc .tm { color: #aaa; font-size: 9.5px; float: right; }
+/* 真实用户评论输入条 */
+.ths-comment-box { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-top: 1px solid var(--line); background: rgba(0,0,0,.02); }
+.ths-comment-box textarea { flex: 1; min-width: 0; resize: none; height: 30px; line-height: 20px; padding: 5px 8px; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; background: var(--card); color: var(--text); outline: none; }
+.ths-comment-box textarea:focus { border-color: var(--red); }
+.ths-comment-box button { flex: 0 0 auto; padding: 6px 14px; font-size: 11px; font-weight: 600; color: #fff; background: var(--red); border: 0; border-radius: 4px; cursor: pointer; }
+.ths-comment-box button:disabled { opacity: .5; cursor: not-allowed; }
+.ths-comment-box .ths-cm-hint { color: var(--dim); font-size: 9.5px; white-space: nowrap; }
 /* 每日龙虎榜 */
 .ths-lhb-sub { margin: 7px 0 2px; font-size: 10.5px; font-weight: 600; color: var(--red); }
 .ths-nb-row small { color: #999; font-weight: 400; font-size: 9.5px; }

@@ -42,9 +42,17 @@ const CALL_MS = 60 * 1000;               // 收盘集合竞价 1 分钟（未成
 const BREAK_MS = 5 * 60 * 1000;          // 休盘 5 分钟
 const DAY_MS = OPEN_CALL_MS + CONTINUOUS_MS + CALL_MS;  // 交易日 15 分钟
 const CYCLE_MS = DAY_MS + BREAK_MS;      // 完整周期 20 分钟
-const DECISION_MIN_MS = 18000;           // 机器人决策最小间隔
-const DECISION_JITTER_MS = 26000;        // 机器人决策随机抖动（18~44 秒）
-const MAX_ORDERS_PER_OWNER = 2;          // 每个账户最多活跃挂单
+const DECISION_MIN_MS = 9000;            // 机器人决策最小间隔（9 秒，比旧版 18s 更活跃）
+const DECISION_JITTER_MS = 22000;        // 机器人决策随机抖动（9~31 秒，按活跃度缩放）
+const MAX_ORDERS_PER_OWNER = 3;          // 每个账户最多活跃挂单（放宽，提升挂单密度）
+// 机器人人格分布：看多 45% / 中性 30% / 看空 25%——保证市场里有足够看空散户持续做空、抛压均衡。
+const PERSONA_WEIGHTS = { bull: 0.45, neutral: 0.30, bear: 0.25 };
+// 各人格的目标仓位基准区间（baseTarget 在区间内随机，个体再差异化）
+const PERSONA_TARGET = {
+  bull: [0.55, 0.95],      // 看多：长期重仓
+  neutral: [0.30, 0.60],   // 中性：半仓跟随
+  bear: [0.02, 0.22],      // 看空：长期轻仓甚至空仓，下跌/超买时坚决砍
+};
 const MAX_BOOK = 20000;                  // 订单簿总量上限
 const MAX_SERIES = 300;                  // 分时序列保留点数
 const MAX_CANDLES = 120;                 // 日 K 保留根数
@@ -75,6 +83,52 @@ const BEAR_TEXT = [
   '跌停附近，躺平装死', '换手率飙升，游资在跑', '均线空头排列，反弹就减仓',
   '缩量阴跌，看不到底，空仓',
 ];
+
+// 龙虎榜席位评论文案库：{name}=席位昵称，{amt}=金额。
+// 按「对象(买榜/卖榜) × 态度(挺/踩)」四类，每类多条——同一个席位既会被人吹、也会被人质疑。
+const LHB_TEXT = {
+  buy_pos: [
+    '龙虎榜 {name} 买入 {amt}，跟着大佬有肉吃',
+    '{name} 上榜买入 {amt}，有主力抬轿，稳了',
+    '{name} 上榜买入 {amt}，这嗅觉真准，我也加点',
+    '买榜 {name} 真金白银砸 {amt}，明天有戏',
+    '{name} 这种一线席位进来，{amt} 的量，短线跟一波',
+    '跟着 {name} 买准没错，人家 {amt} 都敢上',
+  ],
+  buy_neg: [
+    '{name} 买 {amt} 看着唬人，八成是来接盘的',
+    '别迷信龙虎榜，{name} 花 {amt} 也是明天就砸给你',
+    '{name} 拉高就是为了出货，{amt} 砸进来说不定是诱多',
+    '买榜 {name}？{amt} 的买盘未必能撑住，明天准跑',
+    '{name} 砸 {amt} 进来也敢追？典型的诱多',
+    '又见 {name} 上榜，{amt} 抬轿子的时候可没这么积极',
+  ],
+  sell_pos: [
+    '{name} 卖出 {amt}，跑得对，我也先撤',
+    '卖榜 {name} 出货 {amt} 都走了，还拿着干嘛',
+    '{name} 这么大笔卖出 {amt}，明显不看好后市',
+    '看 {name} 卖 {amt}，跟着减仓准没错',
+    '{name} 都跑路了，{amt} 的量，这票短期没戏',
+    '卖一就是 {name}，{amt} 大资金都在撤，别硬扛',
+  ],
+  sell_neg: [
+    '{name} 卖 {amt} 估计是洗盘，别慌',
+    '卖榜 {name} 出货 {amt}？我看是主力洗散户呢',
+    '{name} 减仓 {amt} 不代表看空，可能只是调仓换股',
+    '别被 {name} 的 {amt} 卖单吓到，反而是低吸机会',
+    '{name} 卖出 {amt} 也正常，涨多了兑现而已',
+    '{name} 这一卖 {amt}，把不少人洗下车了，可惜',
+  ],
+};
+
+// 散户评论人格：每个机器人在建仓时按种子分配一种，决定其评论口吻与对龙虎榜的偏向，
+// 让“每个散户AI评论的人格都不一样”，而不是千人一面。
+//   follower   追星族：爱跟榜、捧游资，看买入席位时几乎一边倒叫好
+//   skeptic    质疑派：见谁上榜都怀疑是出货/接盘
+//   analyst    理性派：客观分析资金，正反都可能
+//   mood       情绪派：口吻夸张、跟风
+//   conspiracy 阴谋论：总觉得是主力设套、洗盘
+const COMMENT_STYLES = ['follower', 'skeptic', 'analyst', 'mood', 'conspiracy'];
 
 // ---------- 工具 ----------
 function mulberry32(a) {
@@ -131,6 +185,14 @@ function makeAccount(id, type, name, opts) {
     dbChips: null,                      // 玩家欢乐分对账基线（整数）；机器人为 null 不参与
     aggr: opts.aggr != null ? opts.aggr : 0.5,  // 机器人挂单激进度 0~1（1=吃单，0=被动挂单）
     nextDecisionAt: opts.nextDecisionAt || 0,
+    // 机器人人格与活跃度（玩家为 null/默认，不参与）：
+    //   persona: 'bull' 看多做多 / 'bear' 看空轻仓 / 'neutral' 中性跟随
+    //   baseTarget: 该机器人目标仓位基准（bull 偏多、bear 偏低、neutral 居中）
+    //   act: 活跃度系数（0.5~1.6），影响决策频率与交易力度
+    persona: opts.persona || null,
+    baseTarget: opts.baseTarget != null ? opts.baseTarget : null,
+    act: opts.act != null ? opts.act : 1,
+    commentStyle: opts.commentStyle || null, // 评论人格（follower/skeptic/analyst/mood/conspiracy）
   };
 }
 // T+1 锁定量：遍历买入锁，统计 unlockAt 尚未到达（>t）的股份。
@@ -166,7 +228,6 @@ function createExchangeEngine(options) {
   // 可用 options 覆盖的市场行为参数（便于调优与确定性测试）
   // 默认值经多种子扫描调优：日内价格温和震荡（振幅约 3%），不单边封板、成交活跃。
   const TARGET_BASE = Number(options.targetBase) || 0.5;          // 目标仓位基准
-  const INIT_HOLD_RATIO = options.initHoldRatio != null ? options.initHoldRatio : 0.85; // 初始持筹机器人比例
   const COST_DEV_W = options.costDevWeight != null ? options.costDevWeight : 6;       // 获利了结权重
 
   let state = null;
@@ -228,14 +289,29 @@ function createExchangeEngine(options) {
       const r = mulberry32(seedBase ^ ((i * 2654435761) >>> 0));
       const strategy = keys[Math.floor(r() * keys.length)];
       const params = strategies.defaultParams(strategy, i + 1);
-      // 按「资产比例」建仓（与股价解耦），保证开市有均衡的买卖双方。
-      // 注意：旧实现用固定 1~14 股，在 10 元价位约占机器人总资产 5%~70%，
-      // 但股价改为 1 元后 14 股仅值 14 元（占 200 元资产 7%），导致几乎全员
-      // curPos 远低于 targetPos → 只有买单、无卖盘、零成交。改为按资产比例建仓，
-      // 初始仓位落在 25%~75%，任何价位下买卖力量都天然均衡。
-      const wantPos = r() < INIT_HOLD_RATIO
-        ? Math.max(1, Math.floor((0.25 + r() * 0.5) * BOT_INIT_CASH / INIT_PRICE))
-        : 0;
+      // grid 以「初始价」为锚点（每机器人独立，网格中枢一致便于静态分析）
+      if (strategy === 'grid') params.anchor = INIT_PRICE;
+
+      // ---- 人格分配：看多 / 中性 / 看空 ----
+      // 按权重抽样决定人格（用独立随机流，避免与策略分配耦合）。
+      const pr = r();
+      const persona = pr < PERSONA_WEIGHTS.bull ? 'bull'
+        : pr < PERSONA_WEIGHTS.bull + PERSONA_WEIGHTS.neutral ? 'neutral' : 'bear';
+      const tRange = PERSONA_TARGET[persona];
+      const baseTarget = tRange[0] + r() * (tRange[1] - tRange[0]);
+      // 活跃度：0.5~1.6，越活跃决策越频繁、交易力度越大
+      const act = 0.5 + r() * 1.1;
+      // 评论人格：每个散户独立分配一种口吻（5 选 1），彼此不同
+      const commentStyle = COMMENT_STYLES[Math.floor(r() * COMMENT_STYLES.length)];
+
+      // 初始仓位对齐各自人格基准：看空型几乎空仓，看多型重仓，中性半仓，
+      // 再叠加 ±幅度形成买卖双方天然均衡的盘口。
+      let initRatio;
+      if (persona === 'bear') initRatio = r() < 0.55 ? 0 : (0.05 + r() * 0.15); // 看空：过半完全空仓
+      else if (persona === 'bull') initRatio = 0.45 + r() * 0.45;
+      else initRatio = 0.2 + r() * 0.35;
+      const wantPos = initRatio > 0
+        ? Math.max(1, Math.floor(initRatio * BOT_INIT_CASH / INIT_PRICE)) : 0;
       const cost = wantPos * INIT_PRICE;
       // 真实注册账户：机器人拥有真实感昵称，并映射到 db 账户表的唯一用户名（bot_序号）。
       const nickname = botNickname(i);
@@ -246,8 +322,10 @@ function createExchangeEngine(options) {
         position: wantPos,
         avgCost: wantPos ? INIT_PRICE : 0,
         aggr: r(),                          // 激进/被动风格混合，避免全体净买导致封板锁死
-        nextDecisionAt: t0 + Math.floor(r() * DECISION_JITTER_MS),
+        // 活跃度高的机器人首轮更早决策
+        nextDecisionAt: t0 + Math.floor(r() * DECISION_JITTER_MS / Math.max(0.5, act)),
         botIndex: i, dbUsername,
+        persona, baseTarget, act, commentStyle,
       });
       s.accounts[id] = a;
       s.botIds.push(id);
@@ -269,8 +347,25 @@ function createExchangeEngine(options) {
       // 避免升级后旧账户可用量计算回到退化的日切逻辑；新账户本身带 buyLocks:[]。
       for (const id of Object.keys(o.accounts)) {
         const a = o.accounts[id];
-        if (a && !Array.isArray(a.buyLocks)) {
+        if (!a) continue;
+        if (!Array.isArray(a.buyLocks)) {
           a.buyLocks = a.todayBought > 0 ? [{ qty: a.todayBought, unlockAt: now() + CYCLE_MS }] : [];
+        }
+        // 旧机器人无「人格」字段：按账户种子确定性补齐（bull/neutral/bear + 基准仓位 + 活跃度），
+        // 保证升级后市场立即具备看空散户与差异化活跃度，且同一机器人每次迁移结果一致。
+        if (a.type === 'bot' && a.persona === undefined) {
+          const rr = mulberry32(seedFrom('persona:' + id));
+          const pr = rr();
+          a.persona = pr < PERSONA_WEIGHTS.bull ? 'bull'
+            : pr < PERSONA_WEIGHTS.bull + PERSONA_WEIGHTS.neutral ? 'neutral' : 'bear';
+          const tr = PERSONA_TARGET[a.persona];
+          a.baseTarget = tr[0] + rr() * (tr[1] - tr[0]);
+          a.act = 0.5 + rr() * 1.1;
+        }
+        // 旧机器人无评论人格：按账户种子确定性补齐（同一机器人每次一致）
+        if (a.type === 'bot' && !a.commentStyle) {
+          const cr2 = mulberry32(seedFrom('comment:' + id));
+          a.commentStyle = COMMENT_STYLES[Math.floor(cr2() * COMMENT_STYLES.length)];
         }
       }
       return o;
@@ -608,7 +703,9 @@ function createExchangeEngine(options) {
     for (const id of state.botIds) {
       const a = state.accounts[id];
       if (!a || a.nextDecisionAt > t) continue;
-      a.nextDecisionAt = t + DECISION_MIN_MS + Math.floor(rng() * DECISION_JITTER_MS);
+      const act = a.act != null ? a.act : 1;   // 活跃度系数：高活跃决策更频繁
+      const interval = (DECISION_MIN_MS + Math.floor(rng() * DECISION_JITTER_MS)) / act;
+      a.nextDecisionAt = t + Math.max(2500, interval);
       const r = mulberry32((a.seed || seedFrom(id)) ^ (state.day * 7919) ^ (Math.floor(t / 1000) * 104729));
       // 注入账户专属字段（浅拷贝，避免污染共享 ctx）
       const ctx = Object.assign({}, base, {
@@ -621,7 +718,8 @@ function createExchangeEngine(options) {
 
       // ---- 目标仓位再平衡 ----
       // 机器人按信号设定「目标持仓比例」，仓位到位就停手，不会无条件追买。
-      // 这样买卖力量天然均衡，避免 T+1 下全员买入→当日锁定→卖压枯竭→单边封板。
+      // 基准仓位取机器人自身人格（a.baseTarget）：看多做多、看空轻仓、中性跟随，
+      // 使市场里始终有看空散户在抛压，避免单边偏多。
       const myAsset = totalAsset(a, state.lastPrice);
       if (myAsset <= 0) continue;
       const curPos = (a.position * state.lastPrice) / myAsset;
@@ -629,35 +727,99 @@ function createExchangeEngine(options) {
       const costDev = a.avgCost > 0
         ? clamp((state.lastPrice - a.avgCost) / a.avgCost, -0.25, 0.25)
         : 0;
-      const targetPos = clamp(TARGET_BASE + sig * 0.45 - costDev * COST_DEV_W, 0.05, 0.95);
+      const personaBase = a.baseTarget != null ? a.baseTarget : TARGET_BASE;
+      // 人格决定信号的「分量」：看空型对看空信号更敏感、对看多信号打折（减少追多）
+      const persW = a.persona === 'bear' ? (sig < 0 ? 1.2 : 0.65)
+        : a.persona === 'bull' ? (sig > 0 ? 1.1 : 0.8) : 1;
+      // 成本偏离的「获利了结/补仓」倾向，按人格差异化：
+      //   看多型：浮盈了结意愿弱、浮亏补仓意愿强（价值派，托住下跌）→ 系数小
+      //   看空型：浮盈了结意愿强、下跌不补（趋势派，助跌）→ 系数大
+      //   中性：均衡
+      const cdw = a.persona === 'bull' ? COST_DEV_W * 0.35
+        : a.persona === 'bear' ? COST_DEV_W * 1.15 : COST_DEV_W * 0.7;
+      let targetPos = clamp(personaBase + sig * 0.45 * persW - costDev * cdw, 0, 0.95);
+      // 看空型额外抛压：短线冲高（今日涨幅>1.5%）时把目标仓位压到基准以下，
+      // 保证行情上行时有持续的获利/解套卖出，形成真实抛压；下行则不追空补仓。
+      if (a.persona === 'bear' && a.position > 0) {
+        const dayChg = state.prevClose > 0 ? (state.lastPrice - state.prevClose) / state.prevClose : 0;
+        if (dayChg > 0.012) targetPos = Math.min(targetPos, curPos * 0.6);
+      }
+      // 看多型在明显浮亏时逆势补仓（抄底托市），避免下跌时无人接盘导致单边跌停
+      if (a.persona === 'bull' && costDev < -0.02 && a.cash > 0) {
+        targetPos = Math.max(targetPos, Math.min(0.95, personaBase + 0.1));
+      }
       const gap = targetPos - curPos;
       const conf = Math.min(1, Math.abs(sig));
-      if (Math.abs(gap) < 0.06) continue;   // 再平衡死区，避免过度交易
+      // 再平衡死区：按活跃度缩小（高活跃机器人更愿意细微调仓），最低 0.015
+      const deadband = Math.max(0.015, 0.05 / Math.max(0.6, act));
+      if (Math.abs(gap) < deadband) continue;
 
       // 激进度 aggr：1=贴近/穿越对手价吃单，0=挂在现价内侧等待被动成交。
-      // 混合两种风格，买卖盘都能在现价两侧提供流动性。
       const aggr = a.aggr != null ? a.aggr : 0.5;
+      // 单次调仓力度：只走 gggap 的一部分，形成「小步高频」的做市循环，
+      // 避免一次性清仓/满仓导致卖压或买压单边堆积（卖单不受现金约束，更需收窄）。
+      const STEP = 0.22;   // 单次最多调 22% 的目标差额
       if (gap > 0) {
-        // 需要加仓（买入）
+        // 需要加仓（买入）：价格挂在现价附近或称内侧，靠被卖单成交
         let price;
         if (a.strategy === 'limit_up_chase') price = lim.up;
         else {
-          const off = (aggr - 0.35) * 0.012 * Math.max(0.3, conf);
-          price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.002));
+          // 激进者(aggr→1)愿出高价吃卖单，保守者(aggr→0)挂低价等成交；含个体随机扰动。
+          const off = (aggr - 0.5) * 0.012 * Math.max(0.3, conf);
+          price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.006));
         }
         price = clamp(price, lim.down, lim.up);
-        const spend = Math.min(a.cash, myAsset * gap * 0.6);
+        // 买入力度：活跃度放大，看空型收敛（不追多）
+        const buyW = STEP * Math.min(1.4, act) * (a.persona === 'bear' ? 0.7 : 1);
+        const spend = Math.min(a.cash, myAsset * gap * buyW);
         const qty = Math.floor(spend / Math.max(price, TICK));
-        if (qty >= 1) placeOrder(id, 'buy', price, qty, a.strategy);
+        // 最小交易额门槛（约 6 元）：过滤 1~2 股碎单，避免成交笔数虚高、盘口碎片化
+        if (qty >= 1 && qty * price >= 6) placeOrder(id, 'buy', price, qty, a.strategy);
       } else {
-        // 需要减仓（卖出）
-        const off = (0.35 - aggr) * 0.012 * Math.max(0.3, conf);
-        let price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.002));
+        // 需要减仓（卖出）：激进者主动贴现价/跌破现价砸出（产生主动卖 S），
+        // 保守者挂在现价上方等待。二者混合，盘口两侧都有真实成交，不会只挂不成交。
+        const off = (0.5 - aggr) * 0.012 * Math.max(0.3, conf);
+        let price = roundPrice(state.lastPrice * (1 + off + (r() - 0.5) * 0.006));
         price = clamp(price, lim.down, lim.up);
-        const qty = Math.floor(Math.min(sellable(a, t), myAsset * (-gap) * 0.6 / Math.max(price, TICK)));
-        if (qty >= 1) placeOrder(id, 'sell', price, qty, a.strategy);
+        // 卖出力度：与买入同量级，看空型略增（持续抛压但不砸盘）
+        const sellW = STEP * Math.min(1.4, act) * (a.persona === 'bear' ? 1.2 : 1);
+        const qty = Math.floor(Math.min(sellable(a, t), myAsset * (-gap) * sellW / Math.max(price, TICK)));
+        if (qty >= 1 && qty * price >= 6) placeOrder(id, 'sell', price, qty, a.strategy);
       }
     }
+  }
+
+  // 龙虎榜席位评论：挑一个买榜/卖榜席位，按散户「仓位人格 + 评论人格」决定挺(看好)/踩(质疑)，
+  // 返回 {text, bull, seat, side, pos}；无龙虎榜时返回 null。
+  // 不同散户风格不同 → 同一席位既被吹也被骂，正反面都有。
+  function pickLhbComment(a, cr) {
+    const dt = state.dragonTiger;
+    if (!dt) return null;
+    const hasBuy = dt.buyTop && dt.buyTop.length;
+    const hasSell = dt.sellTop && dt.sellTop.length;
+    if (!hasBuy && !hasSell) return null;
+    const useBuy = hasBuy && hasSell ? cr() < 0.5 : !!hasBuy;
+    const seats = useBuy ? dt.buyTop : dt.sellTop;
+    if (!seats || !seats.length) return null;
+    const seat = seats[Math.floor(cr() * seats.length)];
+    const style = a.commentStyle || 'analyst';
+    let pPos;
+    if (useBuy) {
+      // 对买入席位：挺 = 看好要跟；踩 = 认为是接盘/出货
+      const base = { follower: 0.85, skeptic: 0.28, analyst: 0.55, mood: 0.66, conspiracy: 0.2 }[style] || 0.5;
+      pPos = base + (a.persona === 'bull' ? 0.1 : a.persona === 'bear' ? -0.15 : 0);
+    } else {
+      // 对卖出席位：挺 = 认同出货（看空）；踩 = 认为是洗盘（看多）
+      const base = { follower: 0.5, skeptic: 0.55, analyst: 0.55, mood: 0.6, conspiracy: 0.45 }[style] || 0.5;
+      pPos = base + (a.persona === 'bear' ? 0.25 : a.persona === 'bull' ? -0.2 : 0);
+    }
+    const pos = cr() < clamp(pPos, 0.08, 0.92);
+    const pool = LHB_TEXT[(useBuy ? 'buy' : 'sell') + (pos ? '_pos' : '_neg')];
+    const tpl = pool[Math.floor(cr() * pool.length)];
+    const text = tpl.replace('{name}', seat.name).replace('{amt}', Math.round(seat.amount) + ' 分');
+    // 看多/看空方向：买榜挺=看多、踩=看空；卖榜挺(认同出货)=看空、踩(洗盘)=看多
+    const bull = useBuy ? pos : !pos;
+    return { text, bull, seat: seat.name, side: useBuy ? 'buy' : 'sell', pos };
   }
 
   // 机器人评论：模拟真实股民「追涨杀跌」——依据当前涨跌方向 + 自身策略信号，
@@ -674,10 +836,28 @@ function createExchangeEngine(options) {
     // 每次生成 2~4 条，避免刷屏；用确定性随机便于复现
     const cr = mulberry32(seedFrom('comments') ^ (Math.floor(t / 1000) * 7919) ^ state.day);
     const n = 2 + Math.floor(cr() * 3);
+    let lhbDone = false;   // 本批次最多插 1 条龙虎榜评论，保持「偶尔」
     for (let k = 0; k < n; k++) {
       const id = state.botIds[Math.floor(cr() * state.botIds.length)];
       const a = state.accounts[id];
       if (!a) continue;
+      // 偶尔插入一条「对龙虎榜席位的看法」：仅在已有龙虎榜（收盘后）时，约 30% 批次概率
+      if (!lhbDone && state.dragonTiger && cr() < 0.3) {
+        const lc = pickLhbComment(a, cr);
+        if (lc) {
+          const lAsset = totalAsset(a, state.lastPrice);
+          state.comments.push({
+            t: now(), botId: id, name: a.name, strategy: a.strategy,
+            bull: lc.bull, text: lc.text, price: state.lastPrice,
+            isPlayer: false, persona: a.persona, commentStyle: a.commentStyle,
+            dragon: true, dragonSeat: lc.seat, dragonSide: lc.side, dragonPos: lc.pos,
+            chips: Math.round(lAsset), position: a.position,
+            pnlPct: roundPrice((lAsset - BOT_INIT_CASH) / BOT_INIT_CASH * 100),
+          });
+          lhbDone = true;
+          continue;
+        }
+      }
       let sig = 0;
       try {
         const botCtx = Object.assign({}, ctx, {
@@ -686,19 +866,59 @@ function createExchangeEngine(options) {
         });
         sig = strategies.signal(a.strategy, botCtx, a.params);
       } catch (e) { sig = 0; }
-      // 追涨杀跌倾向：涨跌方向权重 + 策略信号权重，涨时偏多、跌时偏空
-      const bias = (chg >= 0 ? 0.5 : -0.5) + (Number.isFinite(sig) ? sig : 0) * 0.5;
+      // 观点方向 = 人格底色 + 策略信号 + 行情方向，三者叠加。
+      //   看空人格(bear)：底色 -0.55，即使上涨也倾向看空（真正的空头）；
+      //   看多人格(bull)：底色 +0.55；中性 0。
+      //   策略信号 sig∈[-1,1] 加权 0.5，行情涨跌 ±0.25，个体随机 ±0.2 增加多样性。
+      const persBias = a.persona === 'bear' ? -0.55 : a.persona === 'bull' ? 0.55 : 0;
+      const mktBias = chg > 0 ? 0.25 : chg < 0 ? -0.25 : 0;
+      const jitter = (cr() - 0.5) * 0.4;
+      const bias = persBias + (Number.isFinite(sig) ? sig : 0) * 0.5 + mktBias + jitter;
       const bull = bias >= 0;
       const pool = bull ? BULL_TEXT : BEAR_TEXT;
       const text = pool[Math.floor(cr() * pool.length)];
+      const asset = totalAsset(a, state.lastPrice);
       state.comments.push({
         t: now(), botId: id, name: a.name, strategy: a.strategy,
         bull, text, price: state.lastPrice,
+        isPlayer: false,
+        persona: a.persona, commentStyle: a.commentStyle,
+        chips: Math.round(asset),                       // 积分数（总资产，1 分 = 1 元）
+        position: a.position,                           // 持股数
+        pnlPct: roundPrice((asset - BOT_INIT_CASH) / BOT_INIT_CASH * 100), // 累计盈亏比例（相对初始 200 积分）
       });
     }
     if (state.comments.length > MAX_COMMENTS) {
       state.comments.splice(0, state.comments.length - MAX_COMMENTS);
     }
+  }
+
+  // 真实登录用户发表评论：写入同一评论池（随 state 持久化），标记 isPlayer=true 便于前端区分。
+  // 附带该用户当前的积分数 / 持股数 / 累计盈亏比例，与 AI 评论展示口径一致。
+  function addPlayerComment(accountId, text) {
+    ensureState();
+    const id = String(accountId);
+    const a = state.accounts[id];
+    if (!a || a.type !== 'player') return { ok: false, error: '交易账户未就绪，请重新进入交易所' };
+    const msg = String(text == null ? '' : text).trim().slice(0, 60);
+    if (!msg) return { ok: false, error: '评论内容不能为空' };
+    if (!Array.isArray(state.comments)) state.comments = [];
+    const asset = totalAsset(a, state.lastPrice);
+    // 玩家累计盈亏：相对当前现金 + 持仓成本基准（投入本金）计算，避免与 db 欢乐分基线混淆
+    const costBasis = Math.max(1, roundPrice(a.cash + a.reservedCash + a.avgCost * a.position));
+    state.comments.push({
+      t: now(), botId: null, accountId: id, name: a.name, strategy: null,
+      bull: null, text: msg, price: state.lastPrice,
+      isPlayer: true,
+      chips: Math.round(asset),
+      position: a.position,
+      pnlPct: roundPrice((asset - costBasis) / costBasis * 100),
+    });
+    if (state.comments.length > MAX_COMMENTS) {
+      state.comments.splice(0, state.comments.length - MAX_COMMENTS);
+    }
+    save(); // 立即持久化，评论不丢
+    return { ok: true, comment: state.comments[state.comments.length - 1] };
   }
 
   function recordSeries(t) {
@@ -1054,7 +1274,7 @@ function createExchangeEngine(options) {
   return {
     start: function () { ensureState(); return phaseInfo(); },
     step, save, reset,
-    deposit, withdraw, playerOrder, cancelOrder, portfolio,
+    deposit, withdraw, playerOrder, cancelOrder, portfolio, addPlayerComment,
     reconcile, takeDirtyPlayers, confirmWriteBack, playerLiquid,
     quote, orderBook, leaderboard, strategyList, describe, botAccounts,
     getState: function () { ensureState(); return state; },
