@@ -2,157 +2,237 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>钻石交易所</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d1117'/%3E%3Ctext x='32' y='46' font-size='34' text-anchor='middle' fill='%235ad2c5'%3E%E2%9D%8E%3C/text%3E%3C/svg%3E" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+<title>钻石股 · 行情</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23e8362e'/%3E%3Ctext x='32' y='46' font-size='34' text-anchor='middle' fill='%23fff'%3E%E2%9D%8E%3C/text%3E%3C/svg%3E" />
 <link rel="stylesheet" href="css/exchange.css" />
 </head>
 <body>
-<div class="ex-app">
+<div class="ths-app">
 
-  <header class="ex-top">
-    <button type="button" id="exitBtn" class="ex-back">🚪 返回大厅</button>
-    <div class="ex-title">💎 钻石交易所</div>
-    <div class="ex-chips">欢乐分 <b id="myChips">—</b></div>
+  <!-- ===== 红色顶栏 ===== -->
+  <header class="ths-topbar">
+    <button type="button" id="exitBtn" class="ths-back" aria-label="返回大厅">‹</button>
+    <div class="ths-title">
+      <div class="ths-name-line">
+        <span class="ths-stock-name">钻石股</span>
+        <span class="ths-code">DIAMOND</span>
+        <span class="ths-tags"><i>创</i><i>融</i><i>L2</i></span>
+      </div>
+      <div class="ths-chips-line">欢乐分 <b id="myChips">—</b></div>
+    </div>
+    <div class="ths-top-actions">
+      <button type="button" id="phaseBtn" class="ths-ico" title="交易时段">◷</button>
+      <button type="button" id="helpBtn" class="ths-ico" title="规则说明">?</button>
+    </div>
   </header>
 
-  <!-- 交易时钟 -->
-  <section class="ex-card ex-clock-card">
-    <div class="ex-clock-left">
-      <span class="ex-day" id="exDay">第 — 天</span>
-      <span class="ex-phase" id="exPhase">—</span>
+  <!-- ===== 行情头：左大字价 + 右侧三栏数据 ===== -->
+  <section class="ths-head">
+    <div class="ths-price-block">
+      <div class="ths-price" id="curPrice">—</div>
+      <div class="ths-chg-line"><span id="chgAmt">—</span><span id="chgPct">—</span></div>
     </div>
-    <div class="ex-clock-right">
-      <span class="ex-remain-label" id="exRemainLabel">阶段剩余</span>
-      <b class="ex-remain" id="exRemain">—</b>
+    <div class="ths-head-grid">
+      <div class="ths-hg-col">
+        <div><span>高</span><b id="stHigh">—</b></div>
+        <div><span>低</span><b id="stLow">—</b></div>
+        <div><span>开</span><b id="stOpen">—</b></div>
+      </div>
+      <div class="ths-hg-col">
+        <div><span>市值</span><b id="stMktCap">—</b></div>
+        <div><span>流通</span><b id="stFloat">—</b></div>
+        <div><span>市盈<sup>TTM</sup></span><b id="stPe">—</b></div>
+      </div>
+      <div class="ths-hg-col">
+        <div><span>量比</span><b id="stVolRatio">—</b></div>
+        <div><span>换</span><b id="stTurnoverRate">—</b></div>
+        <div><span>额</span><b id="stTurnover">—</b></div>
+      </div>
     </div>
-    <div class="ex-progress"><i id="exProgress"></i></div>
-    <p class="ex-tip">14 分钟连续竞价 + 1 分钟集合竞价 = 1 天，收盘休盘 5 分钟。涨跌停 ±20%，T+1（当日买入次日可卖）。</p>
   </section>
 
-  <!-- 行情头 -->
-  <section class="ex-card ex-quote">
-    <div class="ex-quote-left">
-      <div class="ex-sym-name">钻石股 <span class="ex-sym-code">DIAMOND</span></div>
-      <div class="ex-sym-sub">由全体玩家 + 2000 AI 散户真实挂单撮合定价</div>
-    </div>
-    <div class="ex-quote-right">
-      <div class="ex-price" id="curPrice">—</div>
-      <div class="ex-chg" id="curChg">—</div>
-    </div>
-  </section>
-  <section class="ex-card ex-stats">
-    <div><span>今开</span><b id="stOpen">—</b></div>
-    <div><span>最高</span><b id="stHigh">—</b></div>
-    <div><span>最低</span><b id="stLow">—</b></div>
-    <div><span>昨收</span><b id="stPrev">—</b></div>
-    <div><span>涨停</span><b id="stUp" class="ex-up">—</b></div>
-    <div><span>跌停</span><b id="stDown" class="ex-down">—</b></div>
-    <div><span>成交量</span><b id="stVol">—</b></div>
-    <div><span>成交额</span><b id="stTurnover">—</b></div>
-  </section>
+  <!-- ===== 相关标的条 ===== -->
+  <div class="ths-related">
+    <span class="ths-rel-label">关联板块</span>
+    <span class="ths-rel-sep">›</span>
+    <span class="ths-rel-item">钻石指数 <b id="relIndex">—</b></span>
+    <span class="ths-rel-item">算力ETF <b id="relEtf">—</b></span>
+    <span class="ths-rel-tail">含钻石股 <b id="relWeight">—</b> ›</span>
+  </div>
 
-  <!-- 分时走势 -->
-  <section class="ex-card ex-chart-card">
-    <div class="ex-chart-head">
-      <span><span id="chartTitle">钻石股 · 分时走势</span> <i class="ex-live-dot"></i></span>
-      <span class="ex-range" id="rangeInfo">—</span>
-    </div>
-    <div class="ex-tf" id="tfRow">
+  <!-- ===== 盘后 / 集合竞价条 ===== -->
+  <div class="ths-after">
+    <span id="afterLabel">盘后固定价格交易</span>
+    <b id="afterPrice">—</b>
+    <span>量 <b id="afterVol">—</b></span>
+    <span>买一 <b id="afterBuy1">—</b></span>
+    <span>卖一 <b id="afterSell1">—</b></span>
+    <span class="ths-after-fold" id="afterFold">⌄</span>
+  </div>
+
+  <!-- ===== 交易时钟条 ===== -->
+  <div class="ths-clock" id="clockBar">
+    <span class="ths-day" id="exDay">第 — 天</span>
+    <span class="ths-phase" id="exPhase">—</span>
+    <span class="ths-remain" id="exRemain">—</span>
+    <span class="ths-clock-tip">开盘集合1′+连续13′+收盘集合1′=1天 · 休盘5′ · ±20% · T+1</span>
+  </div>
+
+  <!-- ===== 周期 Tab ===== -->
+  <div class="ths-periodbar">
+    <div class="ths-periods" id="periodTabs">
       <button type="button" data-tf="line" class="on">分时</button>
       <button type="button" data-tf="day">日K</button>
+      <button type="button" data-tf="week">周K</button>
+      <button type="button" data-tf="month">月K</button>
+      <button type="button" data-tf="five">五日</button>
+      <button type="button" id="morePeriod" class="ths-more">更多⌄</button>
     </div>
-    <div class="ex-chart-wrap ex-chart-tall"><canvas id="chart"></canvas></div>
-  </section>
+    <button type="button" id="chartSetting" class="ths-setting" title="图表设置">⚙</button>
+  </div>
 
-  <!-- 盘口 -->
-  <section class="ex-card ex-book-card">
-    <div class="ex-book-head">五档盘口 <span class="ex-book-sub">买盘 / 卖盘（价 · 量）</span></div>
-    <div class="ex-book" id="bookList"></div>
-  </section>
-
-  <!-- 出入金 -->
-  <section class="ex-card ex-wallet-card">
-    <div class="ex-wallet-head">💰 资金账户</div>
-    <div class="ex-wallet-row">
-      <div class="ex-wallet-cell"><span>欢乐分</span><b id="walletChips">—</b></div>
-      <div class="ex-wallet-cell"><span>交易筹码</span><b id="walletCash">—</b></div>
-      <div class="ex-wallet-cell"><span>持仓市值</span><b id="walletMv">—</b></div>
-      <div class="ex-wallet-cell"><span>总资产</span><b id="walletTotal">—</b></div>
-    </div>
-    <div class="ex-wallet-actions">
-      <div class="ex-inline">
-        <input id="depositInput" class="ex-input" type="number" min="1" step="1" value="100" inputmode="numeric" aria-label="入金金额" />
-        <button type="button" id="depositBtn" class="ex-btn ex-primary">入金（欢乐分→筹码）</button>
+  <!-- ===== 主图区：图表 + 右侧盘口 ===== -->
+  <section class="ths-main">
+    <div class="ths-chart-area">
+      <div class="ths-chart-meta">
+        <span id="chartMetaTop">均价: —</span>
+        <span id="chartMetaLast">最新: —</span>
       </div>
-      <div class="ex-inline">
-        <input id="withdrawInput" class="ex-input" type="number" min="1" step="1" value="50" inputmode="numeric" aria-label="出金金额" />
-        <button type="button" id="withdrawBtn" class="ex-btn ex-ghost">出金（筹码→欢乐分）</button>
+      <div class="ths-chart-wrap"><canvas id="chart"></canvas></div>
+      <div class="ths-chart-time" id="chartTime"><span>09:15</span><span>09:30</span><span>11:30</span><span>15:00</span></div>
+      <div class="ths-chat-bubble">和气生财!</div>
+    </div>
+    <div class="ths-book-area">
+      <div class="ths-book-tabs" id="bookTabs">
+        <button type="button" data-depth="5" class="on">五档</button>
+        <button type="button" data-depth="10">十档</button>
+        <button type="button" data-depth="detail">明细</button>
       </div>
+      <div class="ths-book" id="bookList"></div>
+      <button type="button" class="ths-book-more" id="bookMore">全景500档 ›</button>
     </div>
-    <p class="ex-msg" id="walletMsg"></p>
   </section>
 
-  <!-- 下单 -->
-  <section class="ex-card ex-trade-card">
-    <div class="ex-tabs">
-      <button type="button" id="sideBuy" class="ex-side ex-side-buy on">买入 ↑</button>
-      <button type="button" id="sideSell" class="ex-side ex-side-sell">卖出 ↓</button>
+  <!-- ===== 成交量 ===== -->
+  <section class="ths-vol-section">
+    <div class="ths-sec-head">
+      <span class="ths-sec-title" id="volTitle">分时量 <i>⌄</i></span>
+      <span class="ths-sec-meta">量 <b id="volNow">—</b> · 现手 <b id="volHand">—</b> · 额 <b id="volAmt">—</b></span>
     </div>
-    <div class="ex-row">
-      <label class="ex-label">委托价格</label>
-      <input id="priceInput" class="ex-input" type="number" min="0.01" step="0.01" value="10.00" inputmode="decimal" />
-    </div>
-    <div class="ex-quick-price" id="priceQuick">
-      <button type="button" data-k="down">跌停</button>
-      <button type="button" data-k="-2">-2%</button>
-      <button type="button" data-k="0">现价</button>
-      <button type="button" data-k="2">+2%</button>
-      <button type="button" data-k="up">涨停</button>
-    </div>
-    <div class="ex-row">
-      <label class="ex-label">数量（股）</label>
-      <input id="qtyInput" class="ex-input" type="number" min="1" step="1" value="5" inputmode="numeric" />
-    </div>
-    <div class="ex-quick-qty" id="qtyQuick">
-      <button type="button" data-v="5">5</button>
-      <button type="button" data-v="10">10</button>
-      <button type="button" data-v="20">20</button>
-      <button type="button" data-v="50">50</button>
-      <button type="button" data-v="max">最大</button>
-    </div>
-    <div class="ex-summary" id="orderSummary">—</div>
-    <button type="button" id="orderBtn" class="ex-btn ex-primary">买入</button>
-    <p class="ex-msg" id="orderMsg"></p>
-    <p class="ex-tip">价格优先、时间优先撮合；买单按限价冻结资金，成交价优于限价时退还差额。当日买入 T+1 次日可卖。</p>
+    <div class="ths-vol-wrap"><canvas id="volChart"></canvas></div>
   </section>
 
-  <!-- 我的持仓 / 委托 / 成交 -->
-  <section class="ex-card ex-position-card">
-    <div class="ex-pos-head">
-      <span>我的账户</span>
-      <span class="ex-pos-sum" id="posSum">—</span>
+  <!-- ===== 大单金额 ===== -->
+  <section class="ths-big-order">
+    <div class="ths-sec-head">
+      <span class="ths-sec-title">大单金额 <i>⌄</i></span>
+      <span class="ths-sec-meta">净额 <b id="bigNet">—</b> · 现手 <b id="bigHand">—</b></span>
     </div>
-    <div class="ex-tabs ex-subtabs" id="posTabs">
+    <div class="ths-big-wrap"><canvas id="bigChart"></canvas></div>
+  </section>
+
+  <!-- ===== 弹幕 / 看涨看跌 ===== -->
+  <div class="ths-danmu">
+    <button type="button" class="ths-dm-input" id="danmuBtn">弹</button>
+    <span class="ths-dm-ph" id="danmuText">发条弹幕</span>
+    <div class="ths-vote">
+      <span class="ths-vote-count" id="voteCount">0人参与</span>
+      <button type="button" class="ths-vote-up" id="voteUp">看涨 <b id="voteUpPct">50%</b></button>
+      <button type="button" class="ths-vote-down" id="voteDown">看跌 <b id="voteDownPct">50%</b></button>
+    </div>
+  </div>
+
+  <!-- ===== 资讯 Tab ===== -->
+  <div class="ths-news-tabs" id="newsTabs">
+    <button type="button" data-nt="level2">Level-2</button>
+    <button type="button" data-nt="看点">看点</button>
+    <button type="button" data-nt="新闻">新闻</button>
+    <button type="button" data-nt="盘口">盘口</button>
+    <button type="button" data-nt="资金">资金</button>
+    <button type="button" data-nt="社区" class="on">社区</button>
+    <button type="button" data-nt="公告">公告</button>
+    <button type="button" data-nt="简况">简况(F10)</button>
+    <button type="button" data-nt="财务">财务</button>
+    <button type="button" data-nt="研报">研报</button>
+  </div>
+  <section class="ths-news-body" id="newsBody"><div class="ths-empty">加载中…</div></section>
+
+  <!-- ===== 底部操作栏 ===== -->
+  <footer class="ths-actions">
+    <button type="button" class="ths-act-quote" id="quoteShort">
+      <span>钻石股 DIAMOND</span><b id="shortChg">—</b>
+    </button>
+    <button type="button" class="ths-act" id="orderTabBtn"><span>下单</span></button>
+    <button type="button" class="ths-act" id="diagBtn"><span>诊股</span></button>
+    <button type="button" class="ths-act" id="favBtn"><span>加自选</span></button>
+    <button type="button" class="ths-act" id="menuBtn"><span>功能</span></button>
+  </footer>
+
+</div>
+
+<!-- ===== 下单面板（底部弹层） ===== -->
+<div class="ths-sheet-mask" id="tradeMask"></div>
+<div class="ths-sheet" id="tradeSheet">
+  <div class="ths-sheet-head">
+    <div class="ths-sheet-tabs">
+      <button type="button" id="sideBuy" class="on">买入</button>
+      <button type="button" id="sideSell">卖出</button>
+    </div>
+    <span class="ths-sheet-close" id="tradeClose">×</span>
+  </div>
+  <div class="ths-sheet-body">
+    <!-- 盘口快捷价 -->
+    <div class="ths-order-book-mini" id="orderBookMini"></div>
+    <div class="ths-order-row">
+      <label>价格</label>
+      <button type="button" class="ths-step" data-step="price" data-d="-1">−</button>
+      <input id="priceInput" type="number" min="0.01" step="0.01" inputmode="decimal" />
+      <button type="button" class="ths-step" data-step="price" data-d="1">＋</button>
+    </div>
+    <div class="ths-order-row">
+      <label>数量</label>
+      <button type="button" class="ths-step" data-step="qty" data-d="-1">−</button>
+      <input id="qtyInput" type="number" min="1" step="1" inputmode="numeric" />
+      <button type="button" class="ths-step" data-step="qty" data-d="1">＋</button>
+    </div>
+    <div class="ths-qty-quick" id="qtyQuick">
+      <button type="button" data-v="0.25">¼</button><button type="button" data-v="0.5">½</button>
+      <button type="button" data-v="0.75">¾</button><button type="button" data-v="1">全仓</button>
+    </div>
+    <div class="ths-order-summary" id="orderSummary">—</div>
+    <button type="button" id="orderBtn" class="ths-order-btn">买入</button>
+    <p class="ths-msg" id="orderMsg"></p>
+
+    <!-- 资金账户 -->
+    <div class="ths-wallet">
+      <div class="ths-wallet-head">资金账户 <span id="walletMsg"></span></div>
+      <div class="ths-wallet-grid">
+        <div><span>欢乐分</span><b id="walletChips">—</b></div>
+        <div><span>可用欢乐分</span><b id="walletCash">—</b></div>
+        <div><span>持仓市值</span><b id="walletMv">—</b></div>
+        <div><span>总资产</span><b id="walletTotal">—</b></div>
+      </div>
+      <div class="ths-wallet-tip">1 分 = 1 元 · 账户欢乐分直接交易，买入即持仓、卖出即回分，无需入金/出金</div>
+    </div>
+
+    <!-- 持仓/委托/成交 -->
+    <div class="ths-pos-tabs" id="posTabs">
       <button type="button" data-tab="hold" class="on">持仓</button>
       <button type="button" data-tab="order">委托</button>
       <button type="button" data-tab="trade">成交</button>
     </div>
-    <div id="posList" class="ex-pos-list"><div class="ex-empty">加载中…</div></div>
-  </section>
-
-  <!-- 排行榜 -->
-  <section class="ex-card ex-board-card">
-    <div class="ex-board-head">
-      <span>🏆 财富榜</span>
-      <span class="ex-board-meta" id="boardMeta">—</span>
-    </div>
-    <div class="ex-board-list" id="boardList"><div class="ex-empty">加载中…</div></div>
-    <div class="ex-bot-dist" id="botDist"></div>
-    <p class="ex-tip">按账户总资产（现金 + 持仓市值）排名；2000 AI 散户与玩家同池竞价。</p>
-  </section>
-
+    <div class="ths-pos-list" id="posList"><div class="ths-empty">加载中…</div></div>
+  </div>
 </div>
+
+<!-- ===== 规则说明弹层 ===== -->
+<div class="ths-sheet-mask" id="helpMask"></div>
+<div class="ths-sheet ths-help-sheet" id="helpSheet">
+  <div class="ths-sheet-head"><span class="ths-help-title">钻石交易所 · 交易规则</span><span class="ths-sheet-close" id="helpClose">×</span></div>
+  <div class="ths-sheet-body" id="helpBody"></div>
+</div>
+
 <script src="js/exchange.js"></script>
 </body>
 </html>

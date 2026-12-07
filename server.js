@@ -22,36 +22,39 @@ const exchangeEngine = require('./exchange-engine');
 // 钻石交易所：单只钻石股 + 2000 AI 散户，状态持久化在 data/exchange-state.json
 const exchange = exchangeEngine.createExchangeEngine({});
 
-// 玩家入金：db 扣欢乐分成功后再进交易账户；引擎失败则回滚 db（保证积分不丢）
-async function exchangeDepositIn(accountId, amount, nickname) {
+// 欢乐分直连：账户欢乐分就是交易资金（1 分 = 1 元），不再有入金/出金两步。
+// 每次玩家进入交易所 API 前调用：读 db 权威欢乐分 → 与引擎交易账本对账。
+//   - 首次进入：以 db 欢乐分建仓；
+//   - 引擎刚成交：以引擎为准，把结果写回 db；
+//   - 外部（炸金花等）改了欢乐分：以 db 为准，把差额补进引擎可用资金。
+async function syncExchangeChips(accountId, nickname) {
   const me = await db.getAccountById(String(accountId));
-  if (!me) return { ok: false, error: '账户不存在' };
-  if (Number(me.chips) < amount) return { ok: false, error: `欢乐分不足（当前 ${me.chips}）` };
-  const wr = await db.setChips(accountId, Number(me.chips) - amount);
-  if (!wr || wr.ok === false) return { ok: false, error: '积分扣减失败' };
-  const er = exchange.deposit(accountId, amount, nickname);
-  if (!er.ok) { // 回滚
-    await db.setChips(accountId, Number(me.chips));
-    return { ok: false, error: er.error || '入金失败，已退还积分' };
+  if (!me) return null;
+  const r = exchange.reconcile(accountId, me.chips, nickname || me.nickname || String(accountId));
+  if (r.needWriteBack && r.chips !== Number(me.chips)) {
+    const wr = await db.setChips(accountId, r.chips);
+    if (!wr || wr.ok === false) console.error(`[exchange] 欢乐分写回失败: ${accountId} -> ${r.chips}`);
   }
-  return { ok: true, chips: Number(me.chips) - amount, tradingCash: er.cash };
+  return { ...r, dbChips: Number(me.chips) };
 }
 
-// 玩家出金：先让交易账户扣筹码，再把等额积分加回 db；db 失败则回滚交易账户
-async function exchangeWithdrawOut(accountId, amount) {
-  const er = exchange.withdraw(accountId, amount);
-  if (!er.ok) return { ok: false, error: er.error };
-  const me = await db.getAccountById(String(accountId));
-  if (!me) { // 极端情况：账户没了，退回交易筹码
-    exchange.deposit(accountId, amount);
-    return { ok: false, error: '账户不存在，出金已取消' };
+// 后台撮合循环：把成交导致的欢乐分变动写回 db。
+// 写回失败不推进引擎基线（由 confirmWriteBack 控制），下一秒自动重试，避免欢乐分丢失。
+async function flushExchangeChips() {
+  let dirty;
+  try { dirty = exchange.takeDirtyPlayers(); } catch (e) { console.error('[exchange] 读取脏账户失败:', e.message); return; }
+  for (const d of dirty) {
+    try {
+      const wr = await db.setChips(d.id, d.chips);
+      if (!wr || wr.ok === false) {
+        console.error(`[exchange] 成交写回失败，将重试: ${d.id} -> ${d.chips}`);
+        continue;
+      }
+      exchange.confirmWriteBack(d.id, d.chips);
+    } catch (e) {
+      console.error(`[exchange] 成交写回异常，将重试: ${d.id}`, e.message);
+    }
   }
-  const wr = await db.setChips(accountId, Number(me.chips) + amount);
-  if (!wr || wr.ok === false) { // 回滚交易筹码
-    exchange.deposit(accountId, amount);
-    return { ok: false, error: '积分返回失败，出金已取消' };
-  }
-  return { ok: true, chips: Number(me.chips) + amount, tradingCash: er.cash };
 }
 
 const PORT = process.env.PORT || 3000;
@@ -942,11 +945,13 @@ async function handleApi(req, res, urlPath) {
   // 行情 + 时钟 + 盘口 + 日K（免登录可读）
   if (urlPath === '/api/exchange/quote' && req.method === 'GET') {
     const viewer = accountFromReq(req);
+    if (viewer) await syncExchangeChips(viewer.accountId, viewer.nickname);
     return json(res, 200, {
       ok: true,
       quote: exchange.quote(),
       book: exchange.orderBook(8),
       me: viewer ? exchange.portfolio(viewer.accountId) : null,
+      chips: viewer ? (await db.getAccountById(viewer.accountId) || {}).chips : null,
     });
   }
   // 规则说明 + 策略清单（免登录可读）
@@ -957,54 +962,33 @@ async function handleApi(req, res, urlPath) {
   if (urlPath === '/api/exchange/leaderboard' && req.method === 'GET') {
     return json(res, 200, { ok: true, ...exchange.leaderboard(20) });
   }
-  // 我的交易账户（需登录）
+  // 我的交易账户（需登录）——欢乐分直连，先对账再返回
   if (urlPath === '/api/exchange/portfolio' && req.method === 'GET') {
     const s = accountFromReq(req);
     if (!s) return json(res, 401, { ok: false, error: '请先登录' });
+    await syncExchangeChips(s.accountId, s.nickname);
     return json(res, 200, { ok: true, portfolio: exchange.portfolio(s.accountId), chips: (await db.getAccountById(s.accountId) || {}).chips });
   }
-  // 入金：欢乐分 → 交易筹码
-  if (urlPath === '/api/exchange/deposit' && req.method === 'POST') {
-    const s = accountFromReq(req);
-    if (!s) return json(res, 401, { ok: false, error: '请先登录' });
-    const b = await readBody(req);
-    const amount = Math.floor(Number(b.amount));
-    if (!(amount > 0)) return json(res, 400, { ok: false, error: '入金金额必须为正整数' });
-    if (amount > 100000) return json(res, 400, { ok: false, error: '单次入金上限 100000 欢乐分' });
-    const me = await db.getAccountById(s.accountId);
-    const r = await exchangeDepositIn(s.accountId, amount, me && me.nickname);
-    if (!r.ok) return json(res, 400, { ok: false, error: r.error });
-    return json(res, 200, { ok: true, chips: r.chips, tradingCash: r.tradingCash });
-  }
-  // 出金：交易筹码 → 欢乐分
-  if (urlPath === '/api/exchange/withdraw' && req.method === 'POST') {
-    const s = accountFromReq(req);
-    if (!s) return json(res, 401, { ok: false, error: '请先登录' });
-    const b = await readBody(req);
-    const amount = Math.floor(Number(b.amount));
-    if (!(amount > 0)) return json(res, 400, { ok: false, error: '出金金额必须为正整数' });
-    const r = await exchangeWithdrawOut(s.accountId, amount);
-    if (!r.ok) return json(res, 400, { ok: false, error: r.error });
-    return json(res, 200, { ok: true, chips: r.chips, tradingCash: r.tradingCash });
-  }
-  // 下单
+  // 下单（需登录）——先对账，确保用最新欢乐分校验可用资金
   if (urlPath === '/api/exchange/order' && req.method === 'POST') {
     const s = accountFromReq(req);
     if (!s) return json(res, 401, { ok: false, error: '请先登录' });
+    await syncExchangeChips(s.accountId, s.nickname);
     const b = await readBody(req);
     const side = b.side === 'sell' ? 'sell' : 'buy';
     const r = exchange.playerOrder(s.accountId, side, b.price, b.qty);
     if (!r.ok) return json(res, 400, { ok: false, error: r.error });
-    return json(res, 200, { ok: true, ...r, portfolio: exchange.portfolio(s.accountId) });
+    return json(res, 200, { ok: true, ...r, portfolio: exchange.portfolio(s.accountId), chips: (await db.getAccountById(s.accountId) || {}).chips });
   }
-  // 撤单
+  // 撤单（需登录）
   if (urlPath === '/api/exchange/cancel' && req.method === 'POST') {
     const s = accountFromReq(req);
     if (!s) return json(res, 401, { ok: false, error: '请先登录' });
+    await syncExchangeChips(s.accountId, s.nickname);
     const b = await readBody(req);
     const r = exchange.cancelOrder(s.accountId, String(b.orderId || ''));
     if (!r.ok) return json(res, 400, { ok: false, error: r.error });
-    return json(res, 200, { ok: true, portfolio: exchange.portfolio(s.accountId) });
+    return json(res, 200, { ok: true, portfolio: exchange.portfolio(s.accountId), chips: (await db.getAccountById(s.accountId) || {}).chips });
   }
 
   return null; // 非 API
@@ -2109,7 +2093,11 @@ db.init().then((r) => {
   exchange.start();
   const exInfo = exchange.quote();
   console.log(`[exchange] 钻石交易所已启动（${exchangeEngine.BOT_COUNT} AI 散户，初始价 ${exInfo.prevClose}，第 ${exInfo.day} 天 ${exInfo.phaseLabel}）`);
-  const exTimer = setInterval(() => { try { exchange.step(Date.now()); } catch (e) { console.error('[exchange] 撮合异常:', e.message); } }, 1000);
+  const exTimer = setInterval(() => {
+    try { exchange.step(Date.now()); } catch (e) { console.error('[exchange] 撮合异常:', e.message); }
+    // 欢乐分直连：把成交导致的玩家欢乐分变动写回 db（失败会自动重试）
+    flushExchangeChips();
+  }, 1000);
   exTimer.unref && exTimer.unref();
   const fs0 = cryptoMarket.feedStatus();
   console.log(`[crypto] 行情引擎已启动（${cryptoMarket.SYMBOLS.length} 个标的，${cryptoMarket.TICK_MS / 1000}s/tick，行情源=${fs0.source}${fs0.forcedSim ? ' 强制模拟' : ''}）`);

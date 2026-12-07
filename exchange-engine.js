@@ -9,17 +9,20 @@
  *   - 单只股票，价格由订单簿撮合驱动，无外部报价。
  *   - 涨跌停 ±20%：上/下限 = 前收盘价 ×(1±20%)，四舍五入到最小变动单位 0.01。
  *   - T+1：当日买入当日不可卖，次日（下一个交易日开盘）解冻。
- *   - 集合竞价（收盘前 1 分钟）：最大成交量原则，价格优先、时间优先；
+ *   - 集合竞价（开盘 / 收盘各 1 分钟）：最大成交量原则，价格优先、时间优先；
  *     并列时先取「买卖未成交量最小」，再取「距前收盘价最近」。
- *   - 连续竞价（14 分钟）：价格优先、时间优先，成交价取先挂单方的申报价格。
- *   - 时间轴：连续竞价 14 分钟 → 集合竞价 1 分钟（合计「一天」15 分钟）
- *             → 休盘 5 分钟 → 次日。完整周期 20 分钟。
+ *     开盘集合竞价未成交申报保留进入连续竞价；收盘集合竞价未成交申报全部撤销。
+ *   - 连续竞价（13 分钟）：参照 A 股 9:30~11:30 逐笔连续撮合，价格优先、时间优先，
+ *     成交价取先挂单方的申报价格（不是集合竞价）。
+ *   - 时间轴：开盘集合竞价 1 分钟 → 连续竞价 13 分钟 → 收盘集合竞价 1 分钟
+ *             （合计「一天」15 分钟）→ 休盘 5 分钟 → 次日。完整周期 20 分钟。
  *
  * 工程约束：
  *   - 纯逻辑，不碰 db / 网络；时钟 now() 与随机 rng() 可注入，便于确定性单测。
  *   - 整份 state 可序列化到 data/exchange-state.json（旁挂文件，跨所有 db 后端一致），
  *     2000 个机器人状态随整份状态完整持久化。
- *   - 玩家积分与交易筹码的兑换（入金/出金）由 server 层原子对接 db，引擎只管内部账本。
+ *   - 欢乐分直连（1 分 = 1 元）：账户欢乐分即交易资金，引擎内 cash+reservedCash
+ *     对应玩家未投入股票的欢乐分；成交变动由 server 层对账写回 db，引擎只管内部账本。
  */
 const fs = require('fs');
 const path = require('path');
@@ -29,14 +32,15 @@ const strategies = require('./exchange-strategies');
 const SYMBOL = 'DIAMOND';
 const NAME = '钻石股';
 const TICK = 0.01;                       // 最小变动单位
-const INIT_PRICE = 10.00;                // 初始价（机器人 200 积分 ≈ 20 股，量纲合适）
+const INIT_PRICE = 1.00;                 // 初始价（每股 1 元 = 1 欢乐分；机器人 200 分 ≈ 200 股）
 const LIMIT_PCT = 0.20;                  // 涨跌停幅度
 const BOT_COUNT = 2000;                  // AI 散户数量
 const BOT_INIT_CASH = 200;               // 每个机器人 200 积分
-const CONTINUOUS_MS = 14 * 60 * 1000;    // 连续竞价 14 分钟
-const CALL_MS = 60 * 1000;               // 集合竞价 1 分钟
+const OPEN_CALL_MS = 60 * 1000;          // 开盘集合竞价 1 分钟（最大成交量定价，未成交单保留进连续竞价）
+const CONTINUOUS_MS = 13 * 60 * 1000;    // 连续竞价 13 分钟（参照 A 股逐笔撮合，非集合竞价）
+const CALL_MS = 60 * 1000;               // 收盘集合竞价 1 分钟（未成交单收盘全撤）
 const BREAK_MS = 5 * 60 * 1000;          // 休盘 5 分钟
-const DAY_MS = CONTINUOUS_MS + CALL_MS;  // 交易日 15 分钟
+const DAY_MS = OPEN_CALL_MS + CONTINUOUS_MS + CALL_MS;  // 交易日 15 分钟
 const CYCLE_MS = DAY_MS + BREAK_MS;      // 完整周期 20 分钟
 const DECISION_MIN_MS = 18000;           // 机器人决策最小间隔
 const DECISION_JITTER_MS = 26000;        // 机器人决策随机抖动（18~44 秒）
@@ -48,7 +52,7 @@ const MAX_TRADES = 500;                  // 成交明细保留条数
 const PERSIST_MS = 5000;                 // 落盘节流
 const WARMUP_POINTS = 80;                // 预热历史点数（让策略一开局就有指标）
 
-const PHASE = { CONTINUOUS: 'continuous', CALL: 'call', BREAK: 'break' };
+const PHASE = { OPEN_CALL: 'open_call', CONTINUOUS: 'continuous', CALL: 'call', BREAK: 'break' };
 
 // ---------- 工具 ----------
 function mulberry32(a) {
@@ -90,6 +94,7 @@ function makeAccount(id, type, name, opts) {
     todayBought: 0,             // 当日买入（T+1 不可卖）
     avgCost: Number(opts.avgCost) || 0,
     realized: 0,
+    dbChips: null,                      // 玩家欢乐分对账基线（整数）；机器人为 null 不参与
     aggr: opts.aggr != null ? opts.aggr : 0.5,  // 机器人挂单激进度 0~1（1=吃单，0=被动挂单）
     nextDecisionAt: opts.nextDecisionAt || 0,
   };
@@ -119,6 +124,9 @@ function createExchangeEngine(options) {
 
   let state = null;
   let lastSaveAt = 0;
+  // 欢乐分直连：发生成交的玩家账户记为「脏」，由 server 循环把其未投入股票的
+  // 欢乐分（可用现金 + 买单冻结）写回 db。非持久化，重启后随新成交重新累积。
+  const dirtyPlayerIds = new Set();
   let orderSeq = 1;
 
   // ---- 初始化 ----
@@ -147,8 +155,8 @@ function createExchangeEngine(options) {
       prevClose: INIT_PRICE,
       open: INIT_PRICE, high: INIT_PRICE, low: INIT_PRICE,
       day: 1,
-      phase: PHASE.CONTINUOUS,
-      phaseEndAt: t0 + CONTINUOUS_MS,
+      phase: PHASE.OPEN_CALL,
+      phaseEndAt: t0 + OPEN_CALL_MS,
       cycleStartAt: t0,
       dayVolumeStart: 0,
       series: warmupSeries(rng),
@@ -158,6 +166,7 @@ function createExchangeEngine(options) {
       accounts: {},
       playerIds: [], botIds: [],
       stats: { totalVolume: 0, totalTurnover: 0, tradeCount: 0 },
+      openResult: null,
       callResult: null,
       pendingClose: null,
     };
@@ -169,8 +178,14 @@ function createExchangeEngine(options) {
       const r = mulberry32(seedBase ^ ((i * 2654435761) >>> 0));
       const strategy = keys[Math.floor(r() * keys.length)];
       const params = strategies.defaultParams(strategy, i + 1);
-      // 相当比例机器人初始持筹，保证开市有充足买卖双方（供给与资金匹配，避免净买压）
-      const wantPos = r() < INIT_HOLD_RATIO ? Math.floor(r() * 14) + 1 : 0;
+      // 按「资产比例」建仓（与股价解耦），保证开市有均衡的买卖双方。
+      // 注意：旧实现用固定 1~14 股，在 10 元价位约占机器人总资产 5%~70%，
+      // 但股价改为 1 元后 14 股仅值 14 元（占 200 元资产 7%），导致几乎全员
+      // curPos 远低于 targetPos → 只有买单、无卖盘、零成交。改为按资产比例建仓，
+      // 初始仓位落在 25%~75%，任何价位下买卖力量都天然均衡。
+      const wantPos = r() < INIT_HOLD_RATIO
+        ? Math.max(1, Math.floor((0.25 + r() * 0.5) * BOT_INIT_CASH / INIT_PRICE))
+        : 0;
       const cost = wantPos * INIT_PRICE;
       const a = makeAccount(id, 'bot', '散户#' + String(i + 1).padStart(4, '0'), {
         strategy, params, seed: i + 1,
@@ -274,11 +289,19 @@ function createExchangeEngine(options) {
     state.stats.totalVolume += qty;
     state.stats.totalTurnover = roundPrice(state.stats.totalTurnover + paid);
     state.stats.tradeCount++;
+    // 主动方：连续竞价成交价取先挂单方价格，故 price===卖价 记为主动买(B)，否则主动卖(S)。
+    // 集合竞价（开盘 / 收盘）统一记为集合竞价(—)，不做主动方区分。
+    const isAuction = state.phase === PHASE.CALL || state.phase === PHASE.OPEN_CALL;
+    const side = isAuction ? '-'
+      : (Math.abs(price - sellOrder.price) < 1e-6) ? 'B' : 'S';
     state.trades.push({
-      t: now(), price: roundPrice(price), qty,
+      t: now(), price: roundPrice(price), qty, side,
       buyer: b.id, seller: s.id, phase: state.phase,
     });
     if (state.trades.length > MAX_TRADES) state.trades.splice(0, state.trades.length - MAX_TRADES);
+    // 欢乐分直连：成交改变了玩家的可用现金，标记待对账写回 db（机器人不写 db）。
+    if (b.type === 'player') dirtyPlayerIds.add(b.id);
+    if (s.type === 'player') dirtyPlayerIds.add(s.id);
     return true;
   }
 
@@ -335,7 +358,12 @@ function createExchangeEngine(options) {
     }
   }
 
-  function runCallAuction() {
+  /**
+   * 集合竞价（开盘 / 收盘共用）：最大成交量原则定价，价格优先、时间优先。
+   * @param {boolean} keepRemainder  true=开盘（未成交申报保留进入连续竞价）
+   *                                 false=收盘（未成交申报全部撤销并释放冻结）
+   */
+  function runAuction(keepRemainder) {
     const buys = state.buys.filter((o) => o.qty - o.filled > 0);
     const sells = state.sells.filter((o) => o.qty - o.filled > 0);
     const lim = limits();
@@ -360,29 +388,38 @@ function createExchangeEngine(options) {
         best = { price: p, matched, unmatched, dist };
       }
     }
-    let closePrice = state.lastPrice;
+    let auctionPrice = state.lastPrice;
     if (best && best.matched > 0) {
-      closePrice = roundPrice(best.price);
+      auctionPrice = roundPrice(best.price);
       // 可参与成交：买单 price>=P，卖单 price<=P；按时间优先逐笔配对
-      const bl = buys.filter((o) => o.price >= closePrice).sort(timeOrder);
-      const sl = sells.filter((o) => o.price <= closePrice).sort(timeOrder);
+      const bl = buys.filter((o) => o.price >= auctionPrice).sort(timeOrder);
+      const sl = sells.filter((o) => o.price <= auctionPrice).sort(timeOrder);
       let i = 0, j = 0;
       while (i < bl.length && j < sl.length) {
         const b = bl[i], s = sl[j];
         const qty = Math.min(b.qty - b.filled, s.qty - s.filled);
         if (qty <= 0) { if (b.qty - b.filled <= 0) i++; else j++; continue; }
-        execTrade(b, s, closePrice, qty);
+        execTrade(b, s, auctionPrice, qty);
         b.filled += qty; s.filled += qty;
         if (b.filled >= b.qty) i++;
         if (s.filled >= s.qty) j++;
       }
     }
-    // 收盘价确定后，撤销全部未成交申报并释放冻结
-    for (const o of state.buys.concat(state.sells)) if (o.qty - o.filled > 0) releaseOrder(o);
-    state.buys = [];
-    state.sells = [];
-    return { price: roundPrice(closePrice), matched: best ? best.matched : 0, candidates: candidates.length, at: now() };
+    if (keepRemainder) {
+      // 开盘集合竞价：成交后保留未成交申报，进入随后的连续竞价继续撮合。
+      // 已完全成交的单据清理掉，避免残留影响 orderBook 与时间优先排序。
+      state.buys = state.buys.filter((o) => o.qty - o.filled > 0);
+      state.sells = state.sells.filter((o) => o.qty - o.filled > 0);
+    } else {
+      // 收盘集合竞价：价格确定后撤销全部未成交申报并释放冻结
+      for (const o of state.buys.concat(state.sells)) if (o.qty - o.filled > 0) releaseOrder(o);
+      state.buys = [];
+      state.sells = [];
+    }
+    return { price: roundPrice(auctionPrice), matched: best ? best.matched : 0, candidates: candidates.length, at: now() };
   }
+  function runOpenAuction() { return runAuction(true); }
+  function runCallAuction() { return runAuction(false); }
 
   // ---- 阶段推进 ----
   function closeCurrentDay(callResult) {
@@ -418,7 +455,15 @@ function createExchangeEngine(options) {
   }
 
   function advancePhase() {
-    if (state.phase === PHASE.CONTINUOUS) {
+    if (state.phase === PHASE.OPEN_CALL) {
+      // 开盘集合竞价结束：最大成交量定价出开盘价，未成交单保留进连续竞价
+      const r = runOpenAuction();
+      state.openResult = r;
+      state.open = r.price;              // 开盘价 = 集合竞价定价
+      state.lastPrice = r.price;
+      state.phase = PHASE.CONTINUOUS;
+      state.phaseEndAt = state.phaseEndAt + CONTINUOUS_MS;
+    } else if (state.phase === PHASE.CONTINUOUS) {
       state.phase = PHASE.CALL;
       state.phaseEndAt = state.phaseEndAt + CALL_MS;
     } else if (state.phase === PHASE.CALL) {
@@ -427,10 +472,10 @@ function createExchangeEngine(options) {
       closeCurrentDay(r);
       state.phase = PHASE.BREAK;
       state.phaseEndAt = state.phaseEndAt + BREAK_MS;
-    } else { // BREAK 结束 → 新一天
+    } else { // BREAK 结束 → 新一天，先做开盘集合竞价
       openNewDay();
-      state.phase = PHASE.CONTINUOUS;
-      state.phaseEndAt = state.phaseEndAt + CONTINUOUS_MS;
+      state.phase = PHASE.OPEN_CALL;
+      state.phaseEndAt = state.phaseEndAt + OPEN_CALL_MS;
     }
   }
 
@@ -546,11 +591,13 @@ function createExchangeEngine(options) {
     let guard = 0;
     while (t >= state.phaseEndAt && guard++ < 8) advancePhase();
     if (guard >= 8) state.phaseEndAt = t + CONTINUOUS_MS; // 避免长时间挂机后死循环
-    if (state.phase === PHASE.CONTINUOUS) {
+    if (state.phase === PHASE.OPEN_CALL) {
+      botDecide(t);   // 开盘集合竞价：只收集申报，不撮合
+    } else if (state.phase === PHASE.CONTINUOUS) {
       botDecide(t);
       matchContinuous();
     } else if (state.phase === PHASE.CALL) {
-      botDecide(t);   // 集合竞价期间只收集申报，不撮合
+      botDecide(t);   // 收盘集合竞价：只收集申报，不撮合
     }
     recordSeries(t);
     if (AUTO_PERSIST && t - lastSaveAt >= PERSIST_MS) save();
@@ -564,8 +611,9 @@ function createExchangeEngine(options) {
       day: state.day,
       phaseEndAt: state.phaseEndAt,
       remainMs: Math.max(0, state.phaseEndAt - t),
-      phaseLabel: state.phase === PHASE.CONTINUOUS ? '连续竞价'
-        : state.phase === PHASE.CALL ? '集合竞价' : '休盘',
+      phaseLabel: state.phase === PHASE.OPEN_CALL ? '开盘集合竞价'
+        : state.phase === PHASE.CONTINUOUS ? '连续竞价'
+        : state.phase === PHASE.CALL ? '收盘集合竞价' : '休盘',
     };
   }
 
@@ -582,11 +630,89 @@ function createExchangeEngine(options) {
     return state.accounts[id];
   }
 
+  // 欢乐分直连：玩家账户的「可用现金 + 买单冻结」= 未投入股票的欢乐分（整数元）。
+  // 成交会改变它 -> 标记脏 -> server 写回 db；外部（炸金花）改 db -> 通过 reconcile 注入引擎。
+  function playerLiquid(a) {
+    return Math.max(0, Math.round(a.cash + a.reservedCash));
+  }
+
+  /**
+   * 对账：把 db 的欢乐分与引擎账户对齐。db 传入值是「外部权威快照」。
+   * 返回 { needWriteBack, chips, cash }：
+   *   - needWriteBack=true  引擎现金更新的（刚成交），server 应把 chips 写回 db；
+   *   - needWriteBack=false db 更新的（外部改分/首次），引擎已按 db 对齐。
+   * 基线 a.dbChips 记录上次同步时的欢乐分值，用于判定变更来源。
+   */
+  function reconcile(accountId, dbChips, nickname) {
+    const id = String(accountId);
+    const dbv = Math.max(0, Math.floor(Number(dbChips) || 0));
+    let a = state.accounts[id];
+    if (!a || a.type !== 'player') {
+      // 首次进入：以 db 欢乐分建仓
+      a = getOrCreatePlayer(id, nickname);
+      a.cash = dbv;
+      a.dbChips = dbv;
+      save();
+      return { needWriteBack: false, chips: dbv, cash: a.cash };
+    }
+    const liquid = playerLiquid(a);
+    const base = a.dbChips == null ? dbv : a.dbChips;
+    const engineChanged = liquid !== base;   // 引擎内成交改变了现金
+    const dbChanged = dbv !== base;          // db 被外部改写
+
+    if (engineChanged) {
+      // 引擎为准：把成交后的欢乐分写回 db，并推进基线
+      a.dbChips = liquid;
+      dirtyPlayerIds.delete(id);
+      save();
+      return { needWriteBack: true, chips: liquid, cash: a.cash };
+    }
+    if (dbChanged) {
+      // db 为准：把外部欢乐分差额补进可用现金（保留冻结资金）
+      const delta = dbv - liquid;
+      a.cash = roundPrice(Math.max(0, a.cash + delta));
+      a.dbChips = dbv;
+      save();
+      return { needWriteBack: false, chips: dbv, cash: a.cash };
+    }
+    return { needWriteBack: false, chips: dbv, cash: a.cash };
+  }
+
+  // 取出脏玩家快照（仅金额真正变化的），供 server 循环写回 db。
+  // 注意：这里不推进基线、不清标记——必须等 server 写回 db 成功后调用
+  // confirmWriteBack 才确认。写回失败则保留标记，下一秒重试，确保欢乐分不丢。
+  function takeDirtyPlayers() {
+    const out = [];
+    for (const id of dirtyPlayerIds) {
+      const a = state.accounts[id];
+      if (!a || a.type !== 'player') { dirtyPlayerIds.delete(id); continue; }
+      const liquid = playerLiquid(a);
+      if (a.dbChips == null || liquid === a.dbChips) { dirtyPlayerIds.delete(id); continue; }
+      out.push({ id, chips: liquid });
+    }
+    return out;
+  }
+
+  // db 写回成功后确认：仅当期间现金未再变化（没有新成交）才推进基线并清标记。
+  // 若期间又有成交导致现金变化，则保留脏标记，下一秒用最新金额重试写回。
+  function confirmWriteBack(accountId, chips) {
+    const id = String(accountId);
+    const a = state && state.accounts[id];
+    if (!a || a.type !== 'player') return false;
+    if (playerLiquid(a) !== chips) return false;
+    a.dbChips = chips;
+    dirtyPlayerIds.delete(id);
+    save();
+    return true;
+  }
+
+  // 兼容旧调用：deposit/withdraw 保留为引擎内部账本操作（单测使用），不改变对外语义。
   function deposit(accountId, amount, nickname) {
     const a = getOrCreatePlayer(accountId, nickname);
     amount = roundPrice(Math.floor(Number(amount)));
     if (!(amount > 0)) return { ok: false, error: '入金金额必须为正' };
     a.cash = roundPrice(a.cash + amount);
+    if (a.dbChips == null) a.dbChips = playerLiquid(a);
     save();
     return { ok: true, cash: a.cash };
   }
@@ -598,6 +724,7 @@ function createExchangeEngine(options) {
     if (!(amount > 0)) return { ok: false, error: '出金金额必须为正' };
     if (a.cash + 1e-6 < amount) return { ok: false, error: '可用筹码不足' };
     a.cash = roundPrice(a.cash - amount);
+    if (a.dbChips == null) a.dbChips = playerLiquid(a);
     save();
     return { ok: true, cash: a.cash, amount };
   }
@@ -606,7 +733,7 @@ function createExchangeEngine(options) {
     ensureState();
     const id = String(accountId);
     if (!state.accounts[id] || state.accounts[id].type !== 'player') {
-      return { ok: false, error: '交易账户不存在，请先入金' };
+      return { ok: false, error: '交易账户未就绪，请重新进入交易所' };
     }
     if (state.phase === PHASE.BREAK) return { ok: false, error: '休盘期间不能下单' };
     price = roundPrice(Number(price));
@@ -617,7 +744,7 @@ function createExchangeEngine(options) {
     }
     if (!(qty >= 1)) return { ok: false, error: '数量至少 1 股' };
     if (side === 'buy' && state.accounts[id].cash + 1e-6 < roundPrice(price * qty)) {
-      return { ok: false, error: '可用筹码不足' };
+      return { ok: false, error: '可用欢乐分不足' };
     }
     if (side === 'sell' && sellable(state.accounts[id]) < qty) {
       return { ok: false, error: '可卖股数不足（T+1 当日买入次日可卖）' };
@@ -657,7 +784,12 @@ function createExchangeEngine(options) {
       ...phaseInfo(),
       series: state.series.slice(-180),
       candles: state.candles.slice(-60),
-      callResult: state.callResult,
+      // 逐笔成交明细（最新在前），供前端「明细」标签展示；只切片不改持久化结构。
+      recentTrades: state.trades.slice(-40).reverse().map((t) => ({
+        t: t.t, price: t.price, qty: t.qty, side: t.side || '-', phase: t.phase,
+      })),
+      openResult: state.openResult || null,
+      callResult: state.callResult || null,
       ts: now(),
     };
   }
@@ -689,6 +821,8 @@ function createExchangeEngine(options) {
       .slice(-50).reverse();
     return {
       cash: a.cash,
+      reservedCash: a.reservedCash,   // 买单冻结欢乐分（仍属玩家，未离开账户）
+      liquid: playerLiquid(a),        // 未投入股票的欢乐分 = cash + reservedCash
       position: a.position,
       sellable: sellable(a),
       todayBought: a.todayBought,
@@ -732,10 +866,11 @@ function createExchangeEngine(options) {
     return {
       symbol: SYMBOL, name: NAME, tick: TICK, initPrice: INIT_PRICE,
       limitPct: LIMIT_PCT, botCount: BOT_COUNT, botInitCash: BOT_INIT_CASH,
+      openCallMin: OPEN_CALL_MS / 60000,
       continuousMin: CONTINUOUS_MS / 60000, callMin: CALL_MS / 60000, breakMin: BREAK_MS / 60000,
       dayMin: DAY_MS / 60000, cycleMin: CYCLE_MS / 60000,
       strategyCount: strategies.STRATEGIES.length,
-      rules: '涨跌停±20%（对前收盘四舍五入到0.01）；T+1；连续竞价价格优先时间优先、成交价取先挂单方；收盘1分钟集合竞价按最大成交量定价；14+1分钟为一天，休盘5分钟。',
+      rules: '涨跌停±20%（对前收盘四舍五入到0.01）；T+1；开盘1分钟集合竞价定价（未成交单保留进连续竞价）；连续竞价13分钟价格优先时间优先、成交价取先挂单方（参照A股逐笔撮合）；收盘1分钟集合竞价按最大成交量定价并撤销未成交单；1+13+1分钟为一天，休盘5分钟。',
     };
   }
 
@@ -749,6 +884,7 @@ function createExchangeEngine(options) {
     start: function () { ensureState(); return phaseInfo(); },
     step, save, reset,
     deposit, withdraw, playerOrder, cancelOrder, portfolio,
+    reconcile, takeDirtyPlayers, confirmWriteBack, playerLiquid,
     quote, orderBook, leaderboard, strategyList, describe,
     getState: function () { ensureState(); return state; },
     hydrate: function (s) { state = s; return state; },
@@ -759,6 +895,6 @@ function createExchangeEngine(options) {
 module.exports = {
   createExchangeEngine,
   PHASE, SYMBOL, NAME, TICK, INIT_PRICE, LIMIT_PCT,
-  BOT_COUNT, BOT_INIT_CASH, CONTINUOUS_MS, CALL_MS, BREAK_MS, DAY_MS, CYCLE_MS,
+  BOT_COUNT, BOT_INIT_CASH, OPEN_CALL_MS, CONTINUOUS_MS, CALL_MS, BREAK_MS, DAY_MS, CYCLE_MS,
   roundPrice, mulberry32, sellable,
 };
