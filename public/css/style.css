@@ -2083,6 +2083,10 @@ ul.compliance b { color: #ffd88f; }
 }
 .account-btn.ghost { background: transparent; color: #a8c9b8; }
 .account-btn:disabled { opacity: .45; cursor: not-allowed; }
+/* 今日已领满：视觉弱化但保持可点击（连点 5 次触发救济彩蛋） */
+.account-btn.claimed { opacity: .62; }
+.rescue-box { width: min(96vw, 520px); }
+.rescue-box .admin-toolbar input { flex: 1 1 240px; }
 .transfer-panel { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
 .transfer-panel input {
   flex: 1; min-width: 96px; padding: 8px; border-radius: 8px; font-size: 13px;

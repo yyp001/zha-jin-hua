@@ -8,6 +8,9 @@
   let daily = null;
   let isAdmin = false;  // 服务端判定：用户名为「岳哥」即为管理员
   let wsRef = null;
+  // 救济彩蛋：在「今日已领满」上连点 5 次，积分<50 时弹出暗号弹窗。
+  let claimTaps = 0;        // 连点计数
+  let claimTapTimer = null; // 1.2 秒内无新点击则清零，避免跨会话误触发
 
   function token() { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } }
   function setToken(t) {
@@ -164,7 +167,9 @@
     if ($('claimBtn')) {
       const left = (daily && daily.cap - daily.claimed) || 0;
       $('claimBtn').textContent = left > 0 ? `🎁 每日领 ${left}` : '🎁 今日已领满';
-      $('claimBtn').disabled = left <= 0;
+      // 领满后保持可点击：点击处理里区分「正常领取」与「救济彩蛋连点」。
+      $('claimBtn').disabled = false;
+      $('claimBtn').classList.toggle('claimed', left <= 0);
     }
     notifyLobby();
     return r;
@@ -367,8 +372,8 @@
         const btn = $('claimBtn');
         if (!btn || btn.disabled) { msg('gsMeMsg', '今日已领取，或暂不可领', true); return; }
         btn.click();
-        msg('gsMeMsg', '领取中…');
-        // 领取结果由大厅的 claimMsg 回填，这里延迟同步一次到个人中心
+        // 领取/彩蛋结果由 claimMsg 回填，这里延迟同步一次到个人中心
+        // （不再预置「领取中…」：今日已领满时点击走的是救济彩蛋，不该误报领取中）
         setTimeout(() => {
           const t = ($('claimMsg') || {}).textContent || '';
           if (t) msg('gsMeMsg', t, /失败|不可|已领/.test(t));
@@ -450,12 +455,46 @@
     // 游客进入：记在 sessionStorage，本标签页内刷新/回大厅都不再拦登录
     if ($('authGuest')) $('authGuest').onclick = () => { setGuestMode(true); hide('authMask'); msg('authMsg', ''); showGameSelect(true); };
 
-    // 每日领取
+    // 每日领取 / 救济彩蛋
     if ($('claimBtn')) $('claimBtn').onclick = async () => {
       if (!token()) { msg('claimMsg', '请先登录', true); return; }
-      const r = await api('/api/claim', { method: 'POST', body: '{}' });
-      if (r.ok) { msg('claimMsg', `已领取 ${r.grant} 分`, false); refresh(); }
-      else msg('claimMsg', r.error, true);
+      const left = (daily && daily.cap - daily.claimed) || 0;
+      if (left > 0) {
+        claimTaps = 0;
+        const r = await api('/api/claim', { method: 'POST', body: '{}' });
+        if (r.ok) { msg('claimMsg', `已领取 ${r.grant} 分`, false); refresh(); }
+        else msg('claimMsg', r.error, true);
+        return;
+      }
+      // 已领满：连点 5 次且积分<50 → 打开救济暗号弹窗
+      claimTaps += 1;
+      clearTimeout(claimTapTimer);
+      claimTapTimer = setTimeout(() => { claimTaps = 0; }, 1200);
+      if (claimTaps >= 5) {
+        claimTaps = 0; clearTimeout(claimTapTimer);
+        if (account && Number(account.chips) < 50) {
+          show('rescueMask'); msg('rescueMsg', ''); if ($('rescueCode')) $('rescueCode').value = '';
+          const inp = $('rescueCode'); if (inp) setTimeout(() => inp.focus(), 30);
+        }
+      }
+    };
+    // 救济弹窗：关闭 / 确认（暗号校验与积分门槛都在服务端）
+    if ($('rescueClose')) $('rescueClose').onclick = () => hide('rescueMask');
+    if ($('rescueConfirm')) $('rescueConfirm').onclick = async () => {
+      const code = ($('rescueCode') && $('rescueCode').value || '').trim();
+      if (!code) { msg('rescueMsg', '请输入暗号', true); return; }
+      const btn = $('rescueConfirm'); if (btn) btn.disabled = true;
+      msg('rescueMsg', '验证中…', false);
+      try {
+        const r = await api('/api/rescue', { method: 'POST', body: JSON.stringify({ code }) });
+        if (r.ok) {
+          msg('rescueMsg', '已恢复 2000 欢乐分', false);
+          await refresh();
+          msg('claimMsg', '救济成功：欢乐分已恢复 2000', false);
+          setTimeout(() => hide('rescueMask'), 900);
+        } else msg('rescueMsg', r.error || '验证失败', true);
+      } catch (e) { msg('rescueMsg', '网络错误，请重试', true); }
+      finally { if (btn) btn.disabled = false; }
     };
     // 转账面板展开/确认
     if ($('transferBtn')) $('transferBtn').onclick = () => {

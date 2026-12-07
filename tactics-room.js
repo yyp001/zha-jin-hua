@@ -301,10 +301,11 @@ function roomAction(code, token, action) {
 
   if (a.type === 'ready') return room.markReady(token);
   if (!room.started) return { ok: false, error: '还没开始' };
-  if (e.pending && a.type !== 'carousel' && a.type !== 'augment') {
+  const augOp = a.type === 'augment' || a.type === 'rerollAugment';
+  if (e.pending && a.type !== 'carousel' && !augOp) {
     return { ok: false, error: '先把选秀/机遇选完' };
   }
-  if (!p.alive && a.type !== 'carousel' && a.type !== 'augment') return { ok: false, error: '你已出局，只能观战' };
+  if (!p.alive && a.type !== 'carousel' && !augOp) return { ok: false, error: '你已出局，只能观战' };
 
   switch (a.type) {
     case 'buy': {
@@ -343,6 +344,11 @@ function roomAction(code, token, action) {
       const r = e.pickAugment(p, Number(a.idx));
       if (!e.pending) room.pendingAt = 0;
       return Object.assign({ ok: r.ok, error: r.error }, { augment: r.augment });
+    }
+    case 'rerollAugment': {
+      if (e.pending !== 'augment') return { ok: false, error: '当前没有机遇' };
+      const r = e.rerollAugment(p);
+      return Object.assign({ ok: r.ok, error: r.error }, { offer: r.offer, gold: r.gold, cost: r.cost });
     }
     default:
       return { ok: false, error: '未知操作' };

@@ -364,6 +364,7 @@
   // 回合编排：选秀与机遇错开（避免同一回合两件事）
   const AUGMENT_ROUNDS = [3, 6, 9];
   const CAROUSEL_ROUNDS = [2, 5, 8];
+  const AUGMENT_REROLL_COST = 2;   // 符文刷新：花 2 金重随（对齐金铲铲强化符文刷新）
 
   const POOL_COUNT = { 1: 29, 2: 22, 3: 18, 4: 12, 5: 10 };
   const SHOP_ODDS = {
@@ -1317,6 +1318,30 @@
   };
 
   // ==================== 江湖机遇（强化 3 选 1） ====================
+  // 刷新符文：花金币重随本次 3 个选项（对齐金铲铲强化符文的刷新按钮）
+  TacticsEngine.prototype.rerollAugment = function (playerOrIdx) {
+    const player = (typeof playerOrIdx === 'number') ? this.me : playerOrIdx;
+    if (this.pending !== 'augment' || !this.augOffer) return { ok: false, error: '当前没有机遇可选' };
+    if (!player) return { ok: false, error: '玩家不存在' };
+    if (player._augPicked) return { ok: false, error: '你已经选过了' };
+    if (player.gold < AUGMENT_REROLL_COST) return { ok: false, error: `金币不足（需 ${AUGMENT_REROLL_COST} 金）` };
+    player.gold -= AUGMENT_REROLL_COST;
+    // 从没出现过的符文里重抽 3 个；不足 3 个则允许复用全部池
+    const rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0);
+    const pool = rest.length >= 3 ? rest : Object.keys(AUGMENTS);
+    const picked = [];
+    const bag = pool.slice();
+    while (picked.length < 3 && bag.length) {
+      picked.push(bag.splice(Math.floor(this.rng() * bag.length), 1)[0]);
+    }
+    this.augOffer = picked;
+    picked.forEach((k) => this.offeredAugments.push(k));
+    // AI 在 offerAugments 时已单独选过并保持其效果；刷新只重随人类面前的选项，
+    // 不让 AI 重选，避免属性被重复叠加。
+    this.log.push(`🔄 ${player.name} 刷新了江湖机遇（-${AUGMENT_REROLL_COST} 金）`);
+    return { ok: true, offer: picked.slice(), gold: player.gold, cost: AUGMENT_REROLL_COST };
+  };
+
   TacticsEngine.prototype.offerAugments = function () {
     const rest = Object.keys(AUGMENTS).filter((k) => this.offeredAugments.indexOf(k) < 0);
     const pool = rest.length >= 3 ? rest : Object.keys(AUGMENTS);
@@ -1640,7 +1665,7 @@
   return {
     TacticsEngine, UNITS, TRAITS, ITEMS, CRAFT, SHOP_ODDS, CHOSEN_ODDS, FIVE_BONUS, XP_TABLE, STAR_MUL,
     POOL_COUNT, BASE_HP, MAX_ITEMS_PER_UNIT,
-    AUGMENTS, AUGMENT_ROUNDS, CAROUSEL_ROUNDS,
+    AUGMENTS, AUGMENT_ROUNDS, CAROUSEL_ROUNDS, AUGMENT_REROLL_COST,
     ARTIFACTS, ARTIFACT_FOR, LOOT_ROUNDS, MONSTERS, MONSTER_ROUNDS,
     // 棋盘：7 列 × 4 行（每方），六边形 odd-r；前端用它画格子
     BOARD_COLS, BOARD_ROWS, BOARD_CELLS, UNIT_RANGE, rangeOf,

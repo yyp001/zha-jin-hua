@@ -512,6 +512,23 @@ async function handleApi(req, res, urlPath) {
     syncGameChipsForAccount(s.username, r.chips);
     return json(res, 200, { ok: true, ...r, daily: await db.dailyStatus(s.accountId) });
   }
+  // POST /api/rescue?token=  救济彩蛋：连点「今日已领满」5 次后输入暗号，积分<50 时恢复到 2000
+  // 校验全部在服务端：暗号精确匹配 + 积分门槛 + 非对局中，前端只负责交互与展示。
+  const RESCUE_CODE = '钻石哥再疼我一次';
+  if (urlPath === '/api/rescue' && req.method === 'POST') {
+    const s = accountFromReq(req);
+    if (!s) return json(res, 401, { ok: false, error: '未登录' });
+    if (accountInGame(s.accountId)) return json(res, 409, { ok: false, error: '对局进行中，暂不能操作，请在牌局结束后重试' });
+    const b = await readBody(req);
+    if (String(b.code || '') !== RESCUE_CODE) return json(res, 400, { ok: false, error: '暗号不正确' });
+    const acc = await db.getAccountById(s.accountId);
+    if (!acc) return json(res, 401, { ok: false, error: '账户不存在' });
+    if (Number(acc.chips) >= 50) return json(res, 400, { ok: false, error: '当前积分不满足救济条件（需低于 50）' });
+    const r = await db.setChips(s.accountId, 2000);
+    if (!r.ok) return json(res, 400, { ok: false, error: r.error || '救济失败，请稍后重试' });
+    syncGameChipsForAccount(s.username, r.chips);
+    return json(res, 200, { ok: true, chips: r.chips, daily: await db.dailyStatus(s.accountId) });
+  }
   // GET /api/admin/users?token=  管理员：查看所有用户信息
   if (urlPath === '/api/admin/users' && req.method === 'GET') {
     const adm = await requireAdmin(req);

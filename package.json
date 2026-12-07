@@ -30,7 +30,7 @@
     "test:hold": "node test/with-server.js test/hold-cards.js",
     "test:pet": "node test/with-server.js test/verify-pet-shop.js",
     "test:friends": "node test/friends-unit.js && node test/with-server.js test/verify-friends.js",
-    "test:tactics": "node test/tactics-unit.js && node test/tactics-mp-unit.js && node test/with-server.js test/verify-tactics.js test/verify-tactics-mp.js test/verify-tactics-merge.js test/verify-trait-banner.js",
+    "test:tactics": "node test/tactics-unit.js && node test/tactics-mp-unit.js && node test/with-server.js test/verify-tactics.js test/verify-tactics-mp.js test/verify-tactics-merge.js test/verify-trait-banner.js test/verify-augment-reroll.js test/verify-3d.js",
     "test:emote": "node test/with-server.js test/emote.js test/emote-network.js",
     "test:cy-chart": "node test/with-server.js test/verify-crypto-chart.js",
     "test:cy-board": "node test/with-server.js test/verify-crypto-board.js",

@@ -158,6 +158,22 @@
   </div>
 
   <!-- ===== 意见箱（大厅入口；所有人可看，登录可发，管理员可回复）===== -->
+  <!-- 救济暗号弹窗：「今日已领满」连点 5 次且积分<50 时出现 -->
+  <div id="rescueMask" class="admin-mask hidden">
+    <div class="admin-box rescue-box">
+      <div class="admin-head">
+        <h2>🎁 救济通道</h2>
+        <button type="button" id="rescueClose" class="admin-close" aria-label="关闭">✕</button>
+      </div>
+      <p class="admin-sub">手头拮据？在下方输入暗号「钻石哥再疼我一次」并确认，即可恢复 2000 欢乐分（积分低于 50 时可用）。</p>
+      <div class="admin-toolbar">
+        <input id="rescueCode" maxlength="32" placeholder="请输入暗号" autocomplete="off" />
+        <button type="button" id="rescueConfirm" class="account-btn">确认</button>
+        <span id="rescueMsg" class="msg"></span>
+      </div>
+    </div>
+  </div>
+
   <div id="suggestionMask" class="admin-mask hidden">
     <div class="admin-box suggestion-box">
       <div class="admin-head">

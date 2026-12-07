@@ -9,7 +9,7 @@
   const FIVE_BONUS = E.FIVE_BONUS || {};
   // 音效：WebAudio 合成，缺模块时降级为静音（不阻断玩法）
   const SFX = window.TacticsSfx || { play() {}, toggle() { return true; }, isMuted() { return true; } };
-  const AUGMENTS = E.AUGMENTS, AUGMENT_ROUNDS = E.AUGMENT_ROUNDS;
+  const AUGMENTS = E.AUGMENTS, AUGMENT_ROUNDS = E.AUGMENT_ROUNDS, AUGMENT_REROLL_COST = E.AUGMENT_REROLL_COST;
 
   // ===== 开源图标（game-icons.net / Lorc, CC BY 3.0，署名见 img/ICONS_LICENSE.json）=====
   // 图片存在时显示 PNG，缺图时回退到引擎里的 emoji，保证任何情况下都不会破图。
@@ -448,7 +448,8 @@
   // 8 行按 0.75 行距密铺 → 盘高 = (7×0.75+1)×格高 = 6.25×格高；
   // 格高 = 格宽×2/√3，盘宽 = 7.5×格宽 ⇒ 宽:高 ≈ 1:1.04。
   // 按实测宽高等比缩放，保证六边形始终是正形（CSS 百分比在窄屏会压扁）。
-  const ARENA_ASPECT = (BC + 0.5) / (6.25 * 2 / Math.sqrt(3));  // ≈ 1.04
+  // 金铲铲高还原：草地战场更宽，铺满中央（交互坐标仍是百分比，不受影响）
+  const ARENA_ASPECT = (BC + 0.5) / (6.25 * 2 / Math.sqrt(3)) * 1.34;  // ≈ 1.39
   function fitBoards() {
     const f = document.querySelector('.tq-field');
     if (!f) return;
@@ -469,7 +470,31 @@
     renderTop(); renderOpps(); renderBoard(); renderTraits(); renderItems(); renderBench(); renderShop();
     fitBoards();
     // DOM 刚写入时布局还没结算完，下一帧再量一次才能拿到最终宽高
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fitBoards);
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(fitBoards);
+      requestAnimationFrame(() => sync3D());   // 布局稳定后再同步 3D 棋子位置
+    } else sync3D();
+  }
+
+  // 程序化 3D 棋子：备战席 + 上场的单位用 3D 手办，商店卡片保持 2D。
+  // 3D canvas 是透明覆盖层，DOM 交互完全保留，这里只负责把立绘隐去并同步位置。
+  function sync3D() {
+    const D3 = window.Tactics3D;
+    if (!D3 || !D3.isEnabled()) return;
+    const specs = [];
+    // 备战席 + 我方上场 + 对手上场：都带 data-key
+    ['tqBench', 'tqBoardGrid', 'tqFoeGrid'].forEach((id) => {
+      const box = document.getElementById(id);
+      if (!box) return;
+      box.querySelectorAll('.tq-unit[data-key]').forEach((el) => {
+        el.classList.add('tq-is3d');
+        const star = (el.querySelector('.tq-stars') || {}).textContent || '';
+        const chosen = el.classList.contains('is-chosen');
+        specs.push({ el: el.querySelector('.tq-portrait') || el, key: el.dataset.key,
+          star: Math.max(1, (star.match(/★/g) || []).length), chosen: chosen });
+      });
+    });
+    D3.sync(specs);
   }
 
   // ==================== 交互 ====================
@@ -656,6 +681,20 @@
         $('tqAug').classList.add('hidden');
         msg(`机遇：${r.augment.name} —— ${r.augment.desc}`);
       }
+    });
+    // 强化符文：花金币刷新三选一
+    $('tqAugReroll').addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const r = eng.online ? await eng.rerollAugment(eng.me) : eng.rerollAugment(eng.me);
+        if (!r.ok) { msg(r.error || '刷新失败', true); return; }
+        SFX.play('refresh');
+        $('tqAug').dataset.sig = '';   // 强制重绘新选项
+        showAugment();
+        renderAll();
+        msg(`已刷新强化符文（-${(r.cost || AUGMENT_REROLL_COST)} 金）`);
+      } finally { busy = false; }
     });
     $('tqRefresh').addEventListener('click', async () => {
       if (busy) return;
@@ -856,14 +895,27 @@
     $('tqAugList').innerHTML = list.map((k, i) => {
       const a = AUGMENTS[k];
       if (!a) return '';
-      return `<div class="tq-aug-card" data-aug="${i}">
-        <div class="tq-aug-ic">${a.icon}</div>
-        <div class="tq-aug-main">
-          <div class="tq-aug-name">${a.name}<span class="tq-aug-tier t${a.tier}">${a.tier === 2 ? '稀有' : '普通'}</span></div>
-          <div class="tq-aug-desc">${a.desc}</div>
-        </div>
+      const tierName = a.tier === 2 ? '稀有' : (a.tier === 3 ? '传说' : '普通');
+      return `<div class="tq-aug-card t${a.tier}" data-aug="${i}">
+        <div class="tq-aug-card-glow"></div>
+        <div class="tq-aug-crest"><span class="tq-aug-crest-eye">◆</span></div>
+        <div class="tq-aug-medal"><span>${a.icon}</span></div>
+        <div class="tq-aug-cardname tq-aug-name">${a.name}</div>
+        <div class="tq-aug-tier t${a.tier}">${tierName}</div>
+        <div class="tq-aug-carddesc tq-aug-desc">${a.desc}</div>
+        <div class="tq-aug-cardpick">选择</div>
       </div>`;
     }).join('');
+    // 刷新按钮：金币不足时禁用并提示
+    const rr = $('tqAugReroll');
+    if (rr) {
+      const cost = (typeof AUGMENT_REROLL_COST !== 'undefined') ? AUGMENT_REROLL_COST : 2;
+      const gold = eng.me ? (eng.me.gold || 0) : 0;
+      rr.disabled = gold < cost;
+      rr.title = gold < cost ? `金币不足（需 ${cost} 金）` : `花 ${cost} 金重随这三个符文`;
+      const costEl = $('tqAugRerollCost');
+      if (costEl) costEl.textContent = cost + ' 金';
+    }
     $('tqAug').classList.remove('hidden');
   }
 
@@ -1279,6 +1331,7 @@
   function leaveToEntry() {
     const leaving = (eng && eng.online) ? eng.leave().catch(() => null) : Promise.resolve();
     eng = null;
+    if (window.Tactics3D) window.Tactics3D.disable();
     leaving.then(openEntry);
   }
   function enterRoom(code, token) {
@@ -1306,6 +1359,7 @@
         openEntry();
         return;
       }
+      if (window.Tactics3D) window.Tactics3D.enable();
       renderAll();
       if (!eng.started) showLobby();
       else if (eng.pending) handlePending(eng.pending);
@@ -1318,6 +1372,8 @@
     window.__tqEng = eng;   // 供自动化测试/排障读取真实状态（与联机一致）
     window.__tqRender = renderAll;
     eng.start();
+    // 启用程序化 3D 棋子（备战席 / 上场），商店卡片仍为 2D
+    if (window.Tactics3D) window.Tactics3D.enable();
     // 给玩家一点起始资源（与自走棋同构：4 金 + 免费商店）
     renderAll();
     msg('买棋子 → 点备战席上阵 → 凑羁绊 → 开始战斗');
