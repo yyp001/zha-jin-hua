@@ -1275,7 +1275,11 @@
         const foeSide = e.a === 'A' ? 'B' : 'A';
         const tgtEl = document.querySelector(`[data-bu="${foeSide}-${e.to}"]`);
         if (!tgtEl) return;
-        tgtEl.classList.add(e.crit ? 'is-hit is-crit' : 'is-hit');
+        // 注意：classList.add 不接受空格分隔的多类名，传 'is-hit is-crit' 会抛
+        // InvalidCharacterError 并中断整场战斗演出（表现为一进战斗就卡死）。
+        // 多个类必须分开传参。
+        tgtEl.classList.add('is-hit');
+        if (e.crit) tgtEl.classList.add('is-crit');
         setTimeout(() => tgtEl.classList.remove('is-hit', 'is-crit'), e.crit ? 340 : 260);
         dmgFloat(tgtEl, e);
         playHitFx(e);
@@ -1365,7 +1369,22 @@
         const foeName = mine.monster ? '野怪' : (mine.foeName || (foe ? foe.name : (foeId === -1 ? '幽灵' : '对手')));
         // nextRound 返回时回合号已 +1，战斗标题要用「刚打完的那一回合」
         const battleRound = (res && res.round ? res.round - 1 : eng.round);
-        await animateBattle(mine.sim, foeName, battleRound);
+        // 演出失败不能让玩家卡死：动画层任何异常都要收起战斗层并继续走结算流程，
+        // 否则战斗层永远显示、玩家点不到任何按钮（表现为「一进战斗就卡住」）。
+        try {
+          await animateBattle(mine.sim, foeName, battleRound);
+        } catch (e) {
+          console.error('[战棋] 战斗演出异常，已跳过演出继续结算：', e);
+          const bx = $('tqBattle');
+          if (bx) bx.classList.add('hidden');
+          try {
+            if (window.Tactics3D) {
+              if (window.Tactics3D.hideBuddy) window.Tactics3D.hideBuddy();
+              if (window.Tactics3D.clearFx) window.Tactics3D.clearFx();
+              if (window.Tactics3D.resetMotions) window.Tactics3D.resetMotions();
+            }
+          } catch (_) { /* 清理失败不影响结算 */ }
+        }
         const iWon = mine.winner === myId;
         // 恭喜发财：把本回合拿到的宝库/保底奖励一并报出来，否则玩家只会看到金币莫名变多
         const extra = [];
